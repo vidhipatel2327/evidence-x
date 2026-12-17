@@ -1,8 +1,11 @@
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 from evidence_x.core.investigator import investigate_file
 from evidence_x.models.investigation import InvestigationResult
+from evidence_x.ui.widgets.evidence_card import EvidenceCard
+from evidence_x.ui.widgets.finding_card import FindingCard
+from evidence_x.ui.widgets.hash_row import HashRow
 
 
 class MainWindow(QMainWindow):
@@ -11,27 +14,26 @@ class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("Evidence X")
-        self.resize(1380, 820)
-        self.setMinimumSize(1050, 650)
+        self.resize(1420, 850)
+        self.setMinimumSize(1100, 680)
+        self.current_result = None
         self._build_interface()
         self._apply_styles()
 
     def _build_interface(self) -> None:
-        """Build the main forensic workspace."""
         root = QWidget()
         root.setObjectName("root")
 
         root_layout = QVBoxLayout(root)
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(0)
-
         root_layout.addWidget(self._create_header())
 
         workspace = QHBoxLayout()
         workspace.setContentsMargins(18, 18, 18, 18)
         workspace.setSpacing(12)
         workspace.addWidget(self._create_navigation(), 2)
-        workspace.addWidget(self._create_evidence_workspace(), 6)
+        workspace.addWidget(self._create_center_panel(), 7)
         workspace.addWidget(self._create_findings_panel(), 3)
 
         workspace_container = QWidget()
@@ -49,8 +51,8 @@ class MainWindow(QMainWindow):
         layout = QHBoxLayout(header)
         layout.setContentsMargins(24, 12, 24, 12)
 
-        brand_layout = QVBoxLayout()
-        brand_layout.setSpacing(2)
+        brand = QVBoxLayout()
+        brand.setSpacing(2)
 
         title = QLabel("EVIDENCE X")
         title.setObjectName("appTitle")
@@ -58,10 +60,10 @@ class MainWindow(QMainWindow):
         subtitle = QLabel("FILE INTELLIGENCE LABORATORY")
         subtitle.setObjectName("appSubtitle")
 
-        brand_layout.addWidget(title)
-        brand_layout.addWidget(subtitle)
+        brand.addWidget(title)
+        brand.addWidget(subtitle)
 
-        layout.addLayout(brand_layout)
+        layout.addLayout(brand)
         layout.addStretch()
 
         mode = QLabel("READ-ONLY FORENSICS")
@@ -74,7 +76,7 @@ class MainWindow(QMainWindow):
         panel = QFrame()
         panel.setObjectName("sidePanel")
         panel.setMinimumWidth(190)
-        panel.setMaximumWidth(240)
+        panel.setMaximumWidth(235)
 
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(14, 18, 14, 18)
@@ -105,24 +107,43 @@ class MainWindow(QMainWindow):
 
         return panel
 
-    def _create_evidence_workspace(self) -> QWidget:
+    def _create_center_panel(self) -> QWidget:
         panel = QFrame()
         panel.setObjectName("workspacePanel")
         panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
-        layout = QVBoxLayout(panel)
-        layout.setContentsMargins(32, 32, 32, 32)
+        outer_layout = QVBoxLayout(panel)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
 
-        layout.addStretch()
+        self.center_scroll = QScrollArea()
+        self.center_scroll.setObjectName("centerScroll")
+        self.center_scroll.setWidgetResizable(True)
+        self.center_scroll.setFrameShape(QFrame.Shape.NoFrame)
 
-        self.workspace_state = QLabel("NO EVIDENCE LOADED")
-        self.workspace_state.setObjectName("emptyState")
-        self.workspace_state.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.center_content = QWidget()
+        self.center_content.setObjectName("centerContent")
 
-        self.workspace_content = QLabel("Drop a file into the investigation workspace\nor select evidence from your computer.")
-        self.workspace_content.setObjectName("emptyDescription")
-        self.workspace_content.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.workspace_content.setWordWrap(True)
+        self.center_layout = QVBoxLayout(self.center_content)
+        self.center_layout.setContentsMargins(28, 26, 28, 26)
+        self.center_layout.setSpacing(16)
+
+        self.center_scroll.setWidget(self.center_content)
+        outer_layout.addWidget(self.center_scroll)
+
+        self._show_empty_state()
+        return panel
+
+    def _show_empty_state(self) -> None:
+        self._clear_layout(self.center_layout)
+        self.center_layout.addStretch()
+
+        title = QLabel("NO EVIDENCE LOADED")
+        title.setObjectName("emptyState")
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        description = QLabel("Drop a file into the investigation workspace\nor select evidence from your computer.")
+        description.setObjectName("emptyDescription")
+        description.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         select_button = QPushButton("SELECT EVIDENCE")
         select_button.setObjectName("primaryButton")
@@ -134,39 +155,40 @@ class MainWindow(QMainWindow):
         safety.setObjectName("workspaceSafety")
         safety.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        layout.addWidget(self.workspace_state)
-        layout.addSpacing(10)
-        layout.addWidget(self.workspace_content)
-        layout.addSpacing(22)
-        layout.addWidget(select_button, alignment=Qt.AlignmentFlag.AlignCenter)
-        layout.addSpacing(14)
-        layout.addWidget(safety)
-        layout.addStretch()
-
-        return panel
+        self.center_layout.addWidget(title)
+        self.center_layout.addSpacing(8)
+        self.center_layout.addWidget(description)
+        self.center_layout.addSpacing(18)
+        self.center_layout.addWidget(select_button, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.center_layout.addSpacing(10)
+        self.center_layout.addWidget(safety)
+        self.center_layout.addStretch()
 
     def _create_findings_panel(self) -> QWidget:
         panel = QFrame()
         panel.setObjectName("sidePanel")
-        panel.setMinimumWidth(230)
-        panel.setMaximumWidth(310)
+        panel.setMinimumWidth(250)
+        panel.setMaximumWidth(330)
 
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(18, 18, 18, 18)
-        layout.setSpacing(12)
+        layout.setContentsMargins(16, 18, 16, 18)
+        layout.setSpacing(10)
 
         heading = QLabel("FINDINGS")
         heading.setObjectName("sectionHeading")
         layout.addWidget(heading)
         layout.addSpacing(4)
 
-        self.findings_content = QLabel("No findings yet.\n\nLoad evidence to begin file identification, integrity checks and forensic analysis.")
-        self.findings_content.setObjectName("findingsEmpty")
-        self.findings_content.setWordWrap(True)
-        self.findings_content.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        self.findings_layout = QVBoxLayout()
+        self.findings_layout.setSpacing(9)
 
-        layout.addWidget(self.findings_content)
-        layout.addStretch()
+        self.findings_empty = QLabel("No findings yet.\n\nLoad evidence to begin forensic analysis.")
+        self.findings_empty.setObjectName("findingsEmpty")
+        self.findings_empty.setWordWrap(True)
+
+        self.findings_layout.addWidget(self.findings_empty)
+        self.findings_layout.addStretch()
+        layout.addLayout(self.findings_layout)
 
         return panel
 
@@ -181,22 +203,21 @@ class MainWindow(QMainWindow):
         self.ready_status = QLabel("●  READY")
         self.ready_status.setObjectName("readyStatus")
 
-        integrity = QLabel("READ ONLY")
-        integrity.setObjectName("statusText")
+        read_only = QLabel("READ ONLY")
+        read_only.setObjectName("statusText")
 
         self.evidence_status = QLabel("NO ACTIVE EVIDENCE")
         self.evidence_status.setObjectName("statusText")
 
         layout.addWidget(self.ready_status)
         layout.addSpacing(22)
-        layout.addWidget(integrity)
+        layout.addWidget(read_only)
         layout.addStretch()
         layout.addWidget(self.evidence_status)
 
         return bar
 
     def _select_evidence(self) -> None:
-        """Open a file picker and begin a read-only investigation."""
         file_path, _ = QFileDialog.getOpenFileName(self, "Select Evidence", "", "All Files (*)")
 
         if not file_path:
@@ -205,71 +226,145 @@ class MainWindow(QMainWindow):
         try:
             self.ready_status.setText("●  ANALYZING")
             result = investigate_file(file_path)
-            self._display_investigation(result)
+            self.current_result = result
+            self._display_overview(result)
+            self._display_findings(result)
+            self.ready_status.setText("●  ANALYSIS COMPLETE")
+            self.evidence_status.setText(result.evidence.name.upper())
         except (OSError, ValueError) as error:
-            self.workspace_state.setText("ANALYSIS FAILED")
-            self.workspace_content.setText(str(error))
             self.ready_status.setText("●  ERROR")
+            self._show_error(str(error))
 
-    def _display_investigation(self, result: InvestigationResult) -> None:
-        """Display the initial forensic examination."""
+    def _display_overview(self, result: InvestigationResult) -> None:
+        self._clear_layout(self.center_layout)
+
         evidence = result.evidence
         identity = result.identity
-        size = self._format_file_size(evidence.size_bytes)
+
+        header = QHBoxLayout()
+
+        title_group = QVBoxLayout()
+        title_group.setSpacing(3)
+
+        filename = QLabel(evidence.name)
+        filename.setObjectName("evidenceTitle")
+
+        subtitle = QLabel(f"{self._format_file_size(evidence.size_bytes)}  •  Read-only examination")
+        subtitle.setObjectName("evidenceSubtitle")
+
+        title_group.addWidget(filename)
+        title_group.addWidget(subtitle)
+
+        status_badge = QLabel()
+        status_badge.setObjectName("analysisBadge")
+
+        if result.extension_match is False:
+            status_badge.setText("⚠  MISMATCH DETECTED")
+            status_badge.setProperty("status", "warning")
+        elif result.extension_match is True:
+            status_badge.setText("✓  FORMAT VERIFIED")
+            status_badge.setProperty("status", "success")
+        else:
+            status_badge.setText("•  FORMAT UNKNOWN")
+            status_badge.setProperty("status", "neutral")
+
+        header.addLayout(title_group)
+        header.addStretch()
+        header.addWidget(status_badge)
+
+        self.center_layout.addLayout(header)
+        self.center_layout.addSpacing(4)
+
+        cards = QHBoxLayout()
+        cards.setSpacing(12)
+
+        identity_card = EvidenceCard("File Identity")
+        identity_card.add_property("Filename", evidence.name)
+        identity_card.add_property("Extension", evidence.extension or "None")
+        identity_card.add_property("Size", self._format_file_size(evidence.size_bytes))
+
+        verification_card = EvidenceCard("Format Verification")
+        verification_card.add_property("Detected", identity.format_name)
+        verification_card.add_property("MIME", identity.mime_type)
+        verification_card.add_property("Signature", identity.signature_hex)
 
         if result.extension_match is True:
-            extension_status = "VERIFIED"
+            verification_card.add_property("Status", "VERIFIED")
         elif result.extension_match is False:
-            extension_status = "MISMATCH DETECTED"
+            verification_card.add_property("Status", "MISMATCH")
         else:
-            extension_status = "NOT VERIFIED"
+            verification_card.add_property("Status", "UNVERIFIED")
 
-        self.workspace_state.setText(evidence.name)
+        cards.addWidget(identity_card)
+        cards.addWidget(verification_card)
+        self.center_layout.addLayout(cards)
 
-        overview = (
-            f"FILE SIZE\n{size}\n\n"
-            f"EXTENSION\n{evidence.extension or 'None'}\n\n"
-            f"DETECTED FORMAT\n{identity.format_name}\n\n"
-            f"MIME TYPE\n{identity.mime_type}\n\n"
-            f"BINARY SIGNATURE\n{identity.signature_hex}\n\n"
-            f"EXTENSION STATUS\n{extension_status}\n\n"
-            f"SHA-256\n{result.hashes.sha256}\n\n"
-            f"SHA-1\n{result.hashes.sha1}\n\n"
-            f"MD5\n{result.hashes.md5}"
-        )
+        hash_heading = QLabel("CRYPTOGRAPHIC FINGERPRINTS")
+        hash_heading.setObjectName("sectionHeading")
+        self.center_layout.addSpacing(6)
+        self.center_layout.addWidget(hash_heading)
 
-        self.workspace_content.setText(overview)
-        self.workspace_content.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-        self.workspace_content.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.center_layout.addWidget(HashRow("SHA-256", result.hashes.sha256))
+        self.center_layout.addWidget(HashRow("SHA-1", result.hashes.sha1))
+        self.center_layout.addWidget(HashRow("MD5", result.hashes.md5))
 
-        self._display_findings(result)
+        select_another = QPushButton("SELECT DIFFERENT EVIDENCE")
+        select_another.setObjectName("secondaryButton")
+        select_another.setCursor(Qt.CursorShape.PointingHandCursor)
+        select_another.clicked.connect(self._select_evidence)
 
-        self.ready_status.setText("●  ANALYSIS COMPLETE")
-        self.evidence_status.setText(evidence.name.upper())
+        self.center_layout.addSpacing(4)
+        self.center_layout.addWidget(select_another, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.center_layout.addStretch()
 
     def _display_findings(self, result: InvestigationResult) -> None:
-        """Create a human-readable forensic findings summary."""
-        findings = []
+        self._clear_layout(self.findings_layout)
 
         if result.identity.recognized:
-            findings.append(f"✓ FILE IDENTIFIED\n{result.identity.format_name} detected from binary signature.")
+            self.findings_layout.addWidget(FindingCard("✓  FILE IDENTIFIED", f"{result.identity.format_name} detected from its binary signature.", "success"))
         else:
-            findings.append("• UNKNOWN SIGNATURE\nNo known file signature was identified.")
+            self.findings_layout.addWidget(FindingCard("•  UNKNOWN SIGNATURE", "No supported file signature was identified.", "info"))
 
         if result.extension_match is True:
-            findings.append("✓ EXTENSION VERIFIED\nFilename extension agrees with the detected format.")
+            self.findings_layout.addWidget(FindingCard("✓  EXTENSION VERIFIED", "The claimed extension agrees with the detected format.", "success"))
         elif result.extension_match is False:
-            findings.append("⚠ EXTENSION MISMATCH\nFilename extension does not agree with the binary signature.")
-        else:
-            findings.append("• EXTENSION UNVERIFIED\nThe detected format does not provide an extension comparison.")
+            self.findings_layout.addWidget(FindingCard("⚠  EXTENSION MISMATCH", f"File claims {result.evidence.extension or 'no extension'}, but its contents identify as {result.identity.format_name}.", "warning"))
 
-        findings.append("✓ INTEGRITY CAPTURED\nSHA-256, SHA-1 and MD5 fingerprints calculated.")
+        self.findings_layout.addWidget(FindingCard("✓  INTEGRITY CAPTURED", "SHA-256, SHA-1 and MD5 fingerprints were calculated.", "success"))
+        self.findings_layout.addStretch()
 
-        self.findings_content.setText("\n\n".join(findings))
+    def _show_error(self, message: str) -> None:
+        self._clear_layout(self.center_layout)
+
+        title = QLabel("ANALYSIS FAILED")
+        title.setObjectName("errorTitle")
+
+        description = QLabel(message)
+        description.setObjectName("errorDescription")
+        description.setWordWrap(True)
+
+        retry = QPushButton("SELECT DIFFERENT EVIDENCE")
+        retry.setObjectName("primaryButton")
+        retry.clicked.connect(self._select_evidence)
+
+        self.center_layout.addStretch()
+        self.center_layout.addWidget(title, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.center_layout.addWidget(description, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.center_layout.addWidget(retry, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.center_layout.addStretch()
+
+    @staticmethod
+    def _clear_layout(layout) -> None:
+        while layout.count():
+            item = layout.takeAt(0)
+
+            if item.widget():
+                item.widget().deleteLater()
+            elif item.layout():
+                MainWindow._clear_layout(item.layout())
 
     @staticmethod
     def _format_file_size(size_bytes: int) -> str:
-        """Convert bytes into a readable file size."""
         size = float(size_bytes)
 
         for unit in ("B", "KB", "MB", "GB", "TB"):
@@ -282,7 +377,7 @@ class MainWindow(QMainWindow):
     def _apply_styles(self) -> None:
         self.setStyleSheet(
             """
-            QWidget#root {
+            QWidget#root, QWidget#centerContent {
                 background-color: #0b0d10;
                 color: #e7ebef;
                 font-family: "SF Pro Display", "Helvetica Neue", sans-serif;
@@ -300,10 +395,10 @@ class MainWindow(QMainWindow):
                 letter-spacing: 2px;
             }
 
-            QLabel#appSubtitle {
+            QLabel#appSubtitle, QLabel#sectionHeading {
                 color: #69727d;
                 font-size: 10px;
-                font-weight: 600;
+                font-weight: 700;
                 letter-spacing: 2px;
             }
 
@@ -317,18 +412,15 @@ class MainWindow(QMainWindow):
                 font-weight: 700;
             }
 
-            QFrame#sidePanel,
-            QFrame#workspacePanel {
+            QFrame#sidePanel, QFrame#workspacePanel {
                 background-color: #111419;
                 border: 1px solid #252a31;
                 border-radius: 10px;
             }
 
-            QLabel#sectionHeading {
-                color: #78828e;
-                font-size: 10px;
-                font-weight: 700;
-                letter-spacing: 2px;
+            QScrollArea#centerScroll {
+                background: transparent;
+                border: none;
             }
 
             QPushButton#navButton {
@@ -348,7 +440,7 @@ class MainWindow(QMainWindow):
 
             QPushButton#navButton:checked {
                 background-color: #1a2027;
-                color: #ffffff;
+                color: white;
                 border-left: 2px solid #76d7c4;
             }
 
@@ -368,9 +460,9 @@ class MainWindow(QMainWindow):
                 letter-spacing: 2px;
             }
 
-            QLabel#emptyDescription {
-                color: #77818c;
-                font-size: 13px;
+            QLabel#emptyDescription, QLabel#workspaceSafety, QLabel#findingsEmpty {
+                color: #66717c;
+                font-size: 11px;
             }
 
             QPushButton#primaryButton {
@@ -381,26 +473,148 @@ class MainWindow(QMainWindow):
                 padding: 12px 18px;
                 font-size: 11px;
                 font-weight: 800;
-                letter-spacing: 1px;
+            }
+
+            QPushButton#secondaryButton {
+                background-color: #171c22;
+                color: #c9d0d7;
+                border: 1px solid #2a3139;
+                border-radius: 6px;
+                padding: 9px 13px;
+                font-size: 10px;
+                font-weight: 700;
             }
 
             QPushButton#primaryButton:hover {
                 background-color: #8be2d1;
             }
 
-            QPushButton#primaryButton:pressed {
-                background-color: #63c3b1;
+            QPushButton#secondaryButton:hover {
+                background-color: #20262e;
+                color: white;
             }
 
-            QLabel#workspaceSafety {
-                color: #59636d;
+            QLabel#evidenceTitle {
+                color: #f5f7f9;
+                font-size: 22px;
+                font-weight: 700;
+            }
+
+            QLabel#evidenceSubtitle {
+                color: #68727d;
+                font-size: 11px;
+            }
+
+            QLabel#analysisBadge {
+                border-radius: 6px;
+                padding: 7px 10px;
+                font-size: 10px;
+                font-weight: 800;
+            }
+
+            QLabel#analysisBadge[status="success"] {
+                color: #76d7c4;
+                background-color: #10231f;
+                border: 1px solid #21483f;
+            }
+
+            QLabel#analysisBadge[status="warning"] {
+                color: #f2c66d;
+                background-color: #2a2111;
+                border: 1px solid #59451d;
+            }
+
+            QLabel#analysisBadge[status="neutral"] {
+                color: #a8b0b8;
+                background-color: #181c22;
+                border: 1px solid #30363e;
+            }
+
+            QFrame#evidenceCard {
+                background-color: #0e1115;
+                border: 1px solid #252b32;
+                border-radius: 8px;
+            }
+
+            QLabel#cardHeading {
+                color: #78838e;
+                font-size: 10px;
+                font-weight: 800;
+                letter-spacing: 1px;
+            }
+
+            QLabel#propertyName {
+                color: #68727d;
+                font-size: 11px;
+            }
+
+            QLabel#propertyValue {
+                color: #e2e6ea;
+                font-size: 11px;
+                font-weight: 600;
+            }
+
+            QFrame#hashRow {
+                background-color: #0e1115;
+                border: 1px solid #242a31;
+                border-radius: 7px;
+            }
+
+            QLabel#hashAlgorithm {
+                color: #78838e;
+                font-size: 9px;
+                font-weight: 800;
+            }
+
+            QLabel#hashValue {
+                color: #d9dee3;
+                font-family: Menlo, Monaco, monospace;
                 font-size: 10px;
             }
 
-            QLabel#findingsEmpty {
-                color: #8a949f;
-                font-size: 12px;
-                padding-top: 6px;
+            QPushButton#copyButton {
+                background-color: #171c22;
+                color: #76d7c4;
+                border: 1px solid #2b333b;
+                border-radius: 5px;
+                padding: 6px 9px;
+                font-size: 9px;
+                font-weight: 800;
+            }
+
+            QPushButton#copyButton:hover {
+                background-color: #20272e;
+            }
+
+            QPushButton#copyButton[copied="true"] {
+                background-color: #10231f;
+                color: #76d7c4;
+                border: 1px solid #21483f;
+            }
+
+            QFrame#findingCard {
+                background-color: #0e1115;
+                border: 1px solid #252b32;
+                border-radius: 7px;
+            }
+
+            QFrame#findingCard[severity="success"] {
+                border-left: 2px solid #76d7c4;
+            }
+
+            QFrame#findingCard[severity="warning"] {
+                border-left: 2px solid #f2c66d;
+            }
+
+            QLabel#findingTitle {
+                color: #dfe4e8;
+                font-size: 10px;
+                font-weight: 800;
+            }
+
+            QLabel#findingDescription {
+                color: #737e89;
+                font-size: 10px;
             }
 
             QFrame#statusBar {
@@ -418,6 +632,17 @@ class MainWindow(QMainWindow):
                 color: #59636d;
                 font-size: 10px;
                 font-weight: 600;
+            }
+
+            QLabel#errorTitle {
+                color: #f2c66d;
+                font-size: 18px;
+                font-weight: 800;
+            }
+
+            QLabel#errorDescription {
+                color: #89939d;
+                font-size: 12px;
             }
             """
         )
