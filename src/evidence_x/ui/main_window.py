@@ -14,9 +14,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from evidence_x.analysis.entropy_analyzer import analyze_entropy
 from evidence_x.analysis.metadata_analyzer import analyze_metadata
 from evidence_x.core.investigator import investigate_file
 from evidence_x.models.investigation import InvestigationResult
+from evidence_x.ui.widgets.entropy_view import EntropyView
 from evidence_x.ui.widgets.evidence_card import EvidenceCard
 from evidence_x.ui.widgets.finding_card import FindingCard
 from evidence_x.ui.widgets.hash_row import HashRow
@@ -36,10 +38,12 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1100, 680)
 
         self.current_result = None
+
         self.overview_view = None
         self.hex_view = None
         self.strings_view = None
         self.metadata_view = None
+        self.entropy_view = None
 
         self._build_interface()
         self._apply_styles()
@@ -117,9 +121,16 @@ class MainWindow(QMainWindow):
 
         self.navigation_group = QButtonGroup(self)
         self.navigation_group.setExclusive(True)
+
         self.navigation_buttons = {}
 
-        sections = ["Overview", "Hex", "Strings", "Metadata", "Entropy"]
+        sections = [
+            "Overview",
+            "Hex",
+            "Strings",
+            "Metadata",
+            "Entropy",
+        ]
 
         for index, section in enumerate(sections):
             button = QPushButton(section)
@@ -141,15 +152,17 @@ class MainWindow(QMainWindow):
                 button.clicked.connect(self._show_strings_view)
             elif section == "Metadata":
                 button.clicked.connect(self._show_metadata_view)
-            else:
-                button.setEnabled(False)
-                button.setToolTip("Coming in a future Evidence X milestone.")
+            elif section == "Entropy":
+                button.clicked.connect(self._show_entropy_view)
 
             layout.addWidget(button)
 
         layout.addStretch()
 
-        safety = QLabel("READ ONLY\nOriginal evidence is never modified.")
+        safety = QLabel(
+            "READ ONLY\n"
+            "Original evidence is never modified."
+        )
         safety.setObjectName("safetyNote")
         safety.setWordWrap(True)
 
@@ -220,7 +233,6 @@ class MainWindow(QMainWindow):
         )
         layout.addSpacing(10)
         layout.addWidget(safety)
-
         layout.addStretch()
 
         return widget
@@ -319,6 +331,7 @@ class MainWindow(QMainWindow):
             self.hex_view,
             self.strings_view,
             self.metadata_view,
+            self.entropy_view,
         ):
             if view is not None:
                 self.view_stack.removeWidget(view)
@@ -328,6 +341,7 @@ class MainWindow(QMainWindow):
         self.hex_view = None
         self.strings_view = None
         self.metadata_view = None
+        self.entropy_view = None
 
     def _build_overview_view(
         self,
@@ -371,9 +385,11 @@ class MainWindow(QMainWindow):
         if result.extension_match is False:
             status_badge.setText("⚠  MISMATCH DETECTED")
             status_badge.setProperty("status", "warning")
+
         elif result.extension_match is True:
             status_badge.setText("✓  FORMAT VERIFIED")
             status_badge.setProperty("status", "success")
+
         else:
             status_badge.setText("•  FORMAT UNKNOWN")
             status_badge.setProperty("status", "neutral")
@@ -432,13 +448,24 @@ class MainWindow(QMainWindow):
         layout.addWidget(hash_heading)
 
         layout.addWidget(
-            HashRow("SHA-256", result.hashes.sha256)
+            HashRow(
+                "SHA-256",
+                result.hashes.sha256,
+            )
         )
+
         layout.addWidget(
-            HashRow("SHA-1", result.hashes.sha1)
+            HashRow(
+                "SHA-1",
+                result.hashes.sha1,
+            )
         )
+
         layout.addWidget(
-            HashRow("MD5", result.hashes.md5)
+            HashRow(
+                "MD5",
+                result.hashes.md5,
+            )
         )
 
         select_another = QPushButton("SELECT DIFFERENT EVIDENCE")
@@ -468,12 +495,13 @@ class MainWindow(QMainWindow):
                 FindingCard(
                     "✓  FILE IDENTIFIED",
                     (
-                        f"{result.identity.format_name} detected "
-                        "from its binary signature."
+                        f"{result.identity.format_name} "
+                        "detected from its binary signature."
                     ),
                     "success",
                 )
             )
+
         else:
             self.findings_layout.addWidget(
                 FindingCard(
@@ -488,12 +516,13 @@ class MainWindow(QMainWindow):
                 FindingCard(
                     "✓  EXTENSION VERIFIED",
                     (
-                        "The claimed extension agrees with "
-                        "the detected format."
+                        "The claimed extension agrees "
+                        "with the detected format."
                     ),
                     "success",
                 )
             )
+
         elif result.extension_match is False:
             claimed_extension = (
                 result.evidence.extension or "no extension"
@@ -503,8 +532,8 @@ class MainWindow(QMainWindow):
                 FindingCard(
                     "⚠  EXTENSION MISMATCH",
                     (
-                        f"File claims {claimed_extension}, but its "
-                        f"contents identify as "
+                        f"File claims {claimed_extension}, "
+                        "but its contents identify as "
                         f"{result.identity.format_name}."
                     ),
                     "warning",
@@ -515,8 +544,8 @@ class MainWindow(QMainWindow):
             FindingCard(
                 "✓  INTEGRITY CAPTURED",
                 (
-                    "SHA-256, SHA-1 and MD5 fingerprints "
-                    "were calculated."
+                    "SHA-256, SHA-1 and MD5 "
+                    "fingerprints were calculated."
                 ),
                 "success",
             )
@@ -572,11 +601,13 @@ class MainWindow(QMainWindow):
             self.strings_view = StringsView(
                 self.current_result.evidence.path
             )
+
             self.strings_view.offset_selected.connect(
                 self._open_hex_at_offset
             )
 
             self.view_stack.addWidget(self.strings_view)
+
             self.ready_status.setText("●  ANALYSIS COMPLETE")
 
         self.navigation_buttons["Strings"].setChecked(True)
@@ -602,6 +633,32 @@ class MainWindow(QMainWindow):
 
         self.navigation_buttons["Metadata"].setChecked(True)
         self.view_stack.setCurrentWidget(self.metadata_view)
+
+    def _show_entropy_view(self) -> None:
+        if self.current_result is None:
+            self.navigation_buttons["Overview"].setChecked(True)
+            self.view_stack.setCurrentWidget(self.empty_view)
+            return
+
+        if self.entropy_view is None:
+            self.ready_status.setText("●  ANALYZING ENTROPY")
+
+            result = analyze_entropy(
+                self.current_result.evidence.path
+            )
+
+            self.entropy_view = EntropyView(result)
+
+            self.entropy_view.offset_selected.connect(
+                self._open_hex_at_offset
+            )
+
+            self.view_stack.addWidget(self.entropy_view)
+
+            self.ready_status.setText("●  ANALYSIS COMPLETE")
+
+        self.navigation_buttons["Entropy"].setChecked(True)
+        self.view_stack.setCurrentWidget(self.entropy_view)
 
     def _open_hex_at_offset(
         self,
@@ -656,14 +713,25 @@ class MainWindow(QMainWindow):
 
             if item.widget():
                 item.widget().deleteLater()
+
             elif item.layout():
-                MainWindow._clear_layout(item.layout())
+                MainWindow._clear_layout(
+                    item.layout()
+                )
 
     @staticmethod
-    def _format_file_size(size_bytes: int) -> str:
+    def _format_file_size(
+        size_bytes: int,
+    ) -> str:
         size = float(size_bytes)
 
-        for unit in ("B", "KB", "MB", "GB", "TB"):
+        for unit in (
+            "B",
+            "KB",
+            "MB",
+            "GB",
+            "TB",
+        ):
             if size < 1024 or unit == "TB":
                 return f"{size:.2f} {unit}"
 
@@ -747,10 +815,6 @@ class MainWindow(QMainWindow):
                 background-color: #1a2027;
                 color: white;
                 border-left: 2px solid #76d7c4;
-            }
-
-            QPushButton#navButton:disabled {
-                color: #454c54;
             }
 
             QLabel#safetyNote {
@@ -964,7 +1028,8 @@ class MainWindow(QMainWindow):
 
             QLabel#hexTitle,
             QLabel#stringsTitle,
-            QLabel#metadataTitle {
+            QLabel#metadataTitle,
+            QLabel#entropyTitle {
                 color: #f5f7f9;
                 font-size: 20px;
                 font-weight: 700;
@@ -975,20 +1040,23 @@ class MainWindow(QMainWindow):
             QLabel#hexRange,
             QLabel#stringsSubtitle,
             QLabel#stringsCount,
-            QLabel#metadataSubtitle {
+            QLabel#metadataSubtitle,
+            QLabel#entropySubtitle {
                 color: #69737e;
                 font-size: 10px;
             }
 
             QFrame#hexColumnHeader,
-            QFrame#stringsColumnHeader {
+            QFrame#stringsColumnHeader,
+            QFrame#entropyColumnHeader {
                 background-color: #0e1115;
                 border: 1px solid #252b32;
                 border-radius: 6px;
             }
 
             QLabel#hexColumnTitle,
-            QLabel#stringsColumnTitle {
+            QLabel#stringsColumnTitle,
+            QLabel#entropyColumnTitle {
                 color: #75808b;
                 font-family: Menlo, Monaco, monospace;
                 font-size: 9px;
@@ -1146,6 +1214,113 @@ class MainWindow(QMainWindow):
                 color: #606a74;
                 font-size: 10px;
                 padding: 5px 0;
+            }
+
+            QFrame#entropySummaryCard,
+            QFrame#entropyGraphFrame {
+                background-color: #0e1115;
+                border: 1px solid #252b32;
+                border-radius: 8px;
+            }
+
+            QLabel#entropySummaryTitle,
+            QLabel#entropySectionTitle {
+                color: #78838e;
+                font-size: 9px;
+                font-weight: 800;
+                letter-spacing: 1px;
+            }
+
+            QLabel#entropySummaryValue {
+                color: #e4e8ec;
+                font-family: Menlo, Monaco, monospace;
+                font-size: 11px;
+                font-weight: 700;
+            }
+
+            QFrame#entropyRow {
+                background-color: #0e1115;
+                border: 1px solid #20262d;
+                border-radius: 5px;
+            }
+
+            QFrame#entropyRow:hover {
+                background-color: #14191f;
+                border-color: #303943;
+            }
+
+            QLabel#entropyCell {
+                color: #cbd2d8;
+                font-family: Menlo, Monaco, monospace;
+                font-size: 10px;
+            }
+
+            QLabel#entropyAssessment {
+                color: #cbd2d8;
+                font-size: 10px;
+                font-weight: 700;
+            }
+
+            QLabel#entropyAssessment[level="very_high"] {
+                color: #f2c66d;
+            }
+
+            QLabel#entropyAssessment[level="high"] {
+                color: #d7c785;
+            }
+
+            QLabel#entropyAssessment[level="moderate"] {
+                color: #76d7c4;
+            }
+
+            QLabel#entropyAssessment[level="low"] {
+                color: #7f8b96;
+            }
+
+            QLabel#entropyEmpty {
+                color: #69737e;
+                font-size: 10px;
+            }
+
+            QScrollArea#entropyScroll,
+            QWidget#entropyContent,
+            QWidget#entropyRowsContainer {
+                background-color: transparent;
+                border: none;
+            }
+
+            QLabel#entropyOffset {
+                color: #76d7c4;
+                font-family: Menlo, Monaco, monospace;
+                font-size: 10px;
+                font-weight: 700;
+            }
+
+            QPushButton#entropyHexButton {
+                color: #76d7c4;
+                background-color: #12191d;
+                border: 1px solid #285048;
+                border-radius: 5px;
+                padding: 5px 8px;
+                font-size: 9px;
+                font-weight: 800;
+            }
+
+            QPushButton#entropyHexButton:hover {
+                color: #08100e;
+                background-color: #76d7c4;
+                border-color: #76d7c4;
+            }
+
+            QFrame#entropyInfo {
+                background-color: #10171a;
+                border: 1px solid #26363a;
+                border-radius: 6px;
+            }
+
+            QLabel#entropyInfoText {
+                color: #89969f;
+                font-size: 10px;
             }
             """
         )
