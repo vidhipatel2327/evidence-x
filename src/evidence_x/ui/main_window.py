@@ -1,14 +1,8 @@
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (
-    QFrame,
-    QHBoxLayout,
-    QLabel,
-    QMainWindow,
-    QPushButton,
-    QSizePolicy,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+
+from evidence_x.core.investigator import investigate_file
+from evidence_x.models.investigation import InvestigationResult
 
 
 class MainWindow(QMainWindow):
@@ -16,17 +10,14 @@ class MainWindow(QMainWindow):
 
     def __init__(self) -> None:
         super().__init__()
-
         self.setWindowTitle("Evidence X")
         self.resize(1380, 820)
         self.setMinimumSize(1050, 650)
-
         self._build_interface()
         self._apply_styles()
 
     def _build_interface(self) -> None:
         """Build the main forensic workspace."""
-
         root = QWidget()
         root.setObjectName("root")
 
@@ -39,7 +30,6 @@ class MainWindow(QMainWindow):
         workspace = QHBoxLayout()
         workspace.setContentsMargins(18, 18, 18, 18)
         workspace.setSpacing(12)
-
         workspace.addWidget(self._create_navigation(), 2)
         workspace.addWidget(self._create_evidence_workspace(), 6)
         workspace.addWidget(self._create_findings_panel(), 3)
@@ -49,7 +39,6 @@ class MainWindow(QMainWindow):
 
         root_layout.addWidget(workspace_container, 1)
         root_layout.addWidget(self._create_status_bar())
-
         self.setCentralWidget(root)
 
     def _create_header(self) -> QWidget:
@@ -77,7 +66,6 @@ class MainWindow(QMainWindow):
 
         mode = QLabel("READ-ONLY FORENSICS")
         mode.setObjectName("modeBadge")
-
         layout.addWidget(mode)
 
         return header
@@ -95,21 +83,13 @@ class MainWindow(QMainWindow):
         heading = QLabel("INVESTIGATION")
         heading.setObjectName("sectionHeading")
         layout.addWidget(heading)
-
         layout.addSpacing(8)
 
-        sections = [
-            "Overview",
-            "Hex",
-            "Strings",
-            "Metadata",
-            "Entropy",
-        ]
-
-        for index, section in enumerate(sections):
+        for index, section in enumerate(["Overview", "Hex", "Strings", "Metadata", "Entropy"]):
             button = QPushButton(section)
             button.setObjectName("navButton")
             button.setCheckable(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
 
             if index == 0:
                 button.setChecked(True)
@@ -118,13 +98,9 @@ class MainWindow(QMainWindow):
 
         layout.addStretch()
 
-        safety = QLabel(
-            "READ ONLY\n"
-            "Original evidence is never modified."
-        )
+        safety = QLabel("READ ONLY\nOriginal evidence is never modified.")
         safety.setObjectName("safetyNote")
         safety.setWordWrap(True)
-
         layout.addWidget(safety)
 
         return panel
@@ -132,49 +108,39 @@ class MainWindow(QMainWindow):
     def _create_evidence_workspace(self) -> QWidget:
         panel = QFrame()
         panel.setObjectName("workspacePanel")
-        panel.setSizePolicy(
-            QSizePolicy.Policy.Expanding,
-            QSizePolicy.Policy.Expanding,
-        )
+        panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(32, 32, 32, 32)
 
         layout.addStretch()
 
-        state = QLabel("NO EVIDENCE LOADED")
-        state.setObjectName("emptyState")
-        state.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.workspace_state = QLabel("NO EVIDENCE LOADED")
+        self.workspace_state.setObjectName("emptyState")
+        self.workspace_state.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        instruction = QLabel(
-            "Drop a file into the investigation workspace\n"
-            "or select evidence from your computer."
-        )
-        instruction.setObjectName("emptyDescription")
-        instruction.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.workspace_content = QLabel("Drop a file into the investigation workspace\nor select evidence from your computer.")
+        self.workspace_content.setObjectName("emptyDescription")
+        self.workspace_content.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.workspace_content.setWordWrap(True)
 
         select_button = QPushButton("SELECT EVIDENCE")
         select_button.setObjectName("primaryButton")
         select_button.setFixedWidth(190)
         select_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        select_button.clicked.connect(self._select_evidence)
 
-        safety = QLabel(
-            "Evidence X analyzes files without modifying the original."
-        )
+        safety = QLabel("Evidence X analyzes files without modifying the original.")
         safety.setObjectName("workspaceSafety")
         safety.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        layout.addWidget(state)
+        layout.addWidget(self.workspace_state)
         layout.addSpacing(10)
-        layout.addWidget(instruction)
+        layout.addWidget(self.workspace_content)
         layout.addSpacing(22)
-        layout.addWidget(
-            select_button,
-            alignment=Qt.AlignmentFlag.AlignCenter,
-        )
+        layout.addWidget(select_button, alignment=Qt.AlignmentFlag.AlignCenter)
         layout.addSpacing(14)
         layout.addWidget(safety)
-
         layout.addStretch()
 
         return panel
@@ -192,22 +158,14 @@ class MainWindow(QMainWindow):
         heading = QLabel("FINDINGS")
         heading.setObjectName("sectionHeading")
         layout.addWidget(heading)
-
         layout.addSpacing(4)
 
-        empty = QLabel(
-            "No findings yet.\n\n"
-            "Load evidence to begin file identification, "
-            "integrity checks and forensic analysis."
-        )
-        empty.setObjectName("findingsEmpty")
-        empty.setWordWrap(True)
-        empty.setAlignment(
-            Qt.AlignmentFlag.AlignTop
-            | Qt.AlignmentFlag.AlignLeft
-        )
+        self.findings_content = QLabel("No findings yet.\n\nLoad evidence to begin file identification, integrity checks and forensic analysis.")
+        self.findings_content.setObjectName("findingsEmpty")
+        self.findings_content.setWordWrap(True)
+        self.findings_content.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
 
-        layout.addWidget(empty)
+        layout.addWidget(self.findings_content)
         layout.addStretch()
 
         return panel
@@ -220,22 +178,106 @@ class MainWindow(QMainWindow):
         layout = QHBoxLayout(bar)
         layout.setContentsMargins(22, 0, 22, 0)
 
-        ready = QLabel("●  READY")
-        ready.setObjectName("readyStatus")
+        self.ready_status = QLabel("●  READY")
+        self.ready_status.setObjectName("readyStatus")
 
         integrity = QLabel("READ ONLY")
         integrity.setObjectName("statusText")
 
-        case = QLabel("NO ACTIVE EVIDENCE")
-        case.setObjectName("statusText")
+        self.evidence_status = QLabel("NO ACTIVE EVIDENCE")
+        self.evidence_status.setObjectName("statusText")
 
-        layout.addWidget(ready)
+        layout.addWidget(self.ready_status)
         layout.addSpacing(22)
         layout.addWidget(integrity)
         layout.addStretch()
-        layout.addWidget(case)
+        layout.addWidget(self.evidence_status)
 
         return bar
+
+    def _select_evidence(self) -> None:
+        """Open a file picker and begin a read-only investigation."""
+        file_path, _ = QFileDialog.getOpenFileName(self, "Select Evidence", "", "All Files (*)")
+
+        if not file_path:
+            return
+
+        try:
+            self.ready_status.setText("●  ANALYZING")
+            result = investigate_file(file_path)
+            self._display_investigation(result)
+        except (OSError, ValueError) as error:
+            self.workspace_state.setText("ANALYSIS FAILED")
+            self.workspace_content.setText(str(error))
+            self.ready_status.setText("●  ERROR")
+
+    def _display_investigation(self, result: InvestigationResult) -> None:
+        """Display the initial forensic examination."""
+        evidence = result.evidence
+        identity = result.identity
+        size = self._format_file_size(evidence.size_bytes)
+
+        if result.extension_match is True:
+            extension_status = "VERIFIED"
+        elif result.extension_match is False:
+            extension_status = "MISMATCH DETECTED"
+        else:
+            extension_status = "NOT VERIFIED"
+
+        self.workspace_state.setText(evidence.name)
+
+        overview = (
+            f"FILE SIZE\n{size}\n\n"
+            f"EXTENSION\n{evidence.extension or 'None'}\n\n"
+            f"DETECTED FORMAT\n{identity.format_name}\n\n"
+            f"MIME TYPE\n{identity.mime_type}\n\n"
+            f"BINARY SIGNATURE\n{identity.signature_hex}\n\n"
+            f"EXTENSION STATUS\n{extension_status}\n\n"
+            f"SHA-256\n{result.hashes.sha256}\n\n"
+            f"SHA-1\n{result.hashes.sha1}\n\n"
+            f"MD5\n{result.hashes.md5}"
+        )
+
+        self.workspace_content.setText(overview)
+        self.workspace_content.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self.workspace_content.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+
+        self._display_findings(result)
+
+        self.ready_status.setText("●  ANALYSIS COMPLETE")
+        self.evidence_status.setText(evidence.name.upper())
+
+    def _display_findings(self, result: InvestigationResult) -> None:
+        """Create a human-readable forensic findings summary."""
+        findings = []
+
+        if result.identity.recognized:
+            findings.append(f"✓ FILE IDENTIFIED\n{result.identity.format_name} detected from binary signature.")
+        else:
+            findings.append("• UNKNOWN SIGNATURE\nNo known file signature was identified.")
+
+        if result.extension_match is True:
+            findings.append("✓ EXTENSION VERIFIED\nFilename extension agrees with the detected format.")
+        elif result.extension_match is False:
+            findings.append("⚠ EXTENSION MISMATCH\nFilename extension does not agree with the binary signature.")
+        else:
+            findings.append("• EXTENSION UNVERIFIED\nThe detected format does not provide an extension comparison.")
+
+        findings.append("✓ INTEGRITY CAPTURED\nSHA-256, SHA-1 and MD5 fingerprints calculated.")
+
+        self.findings_content.setText("\n\n".join(findings))
+
+    @staticmethod
+    def _format_file_size(size_bytes: int) -> str:
+        """Convert bytes into a readable file size."""
+        size = float(size_bytes)
+
+        for unit in ("B", "KB", "MB", "GB", "TB"):
+            if size < 1024 or unit == "TB":
+                return f"{size:.2f} {unit}"
+            size /= 1024
+
+        return f"{size_bytes} B"
 
     def _apply_styles(self) -> None:
         self.setStyleSheet(
@@ -329,7 +371,6 @@ class MainWindow(QMainWindow):
             QLabel#emptyDescription {
                 color: #77818c;
                 font-size: 13px;
-                line-height: 1.5;
             }
 
             QPushButton#primaryButton {
@@ -357,7 +398,7 @@ class MainWindow(QMainWindow):
             }
 
             QLabel#findingsEmpty {
-                color: #66717c;
+                color: #8a949f;
                 font-size: 12px;
                 padding-top: 6px;
             }
