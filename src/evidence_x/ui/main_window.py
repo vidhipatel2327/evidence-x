@@ -14,12 +14,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from evidence_x.analysis.metadata_analyzer import analyze_metadata
 from evidence_x.core.investigator import investigate_file
 from evidence_x.models.investigation import InvestigationResult
 from evidence_x.ui.widgets.evidence_card import EvidenceCard
 from evidence_x.ui.widgets.finding_card import FindingCard
 from evidence_x.ui.widgets.hash_row import HashRow
 from evidence_x.ui.widgets.hex_view import HexView
+from evidence_x.ui.widgets.metadata_view import MetadataView
 from evidence_x.ui.widgets.strings_view import StringsView
 
 
@@ -37,6 +39,7 @@ class MainWindow(QMainWindow):
         self.overview_view = None
         self.hex_view = None
         self.strings_view = None
+        self.metadata_view = None
 
         self._build_interface()
         self._apply_styles()
@@ -136,6 +139,8 @@ class MainWindow(QMainWindow):
                 button.clicked.connect(self._show_hex_view)
             elif section == "Strings":
                 button.clicked.connect(self._show_strings_view)
+            elif section == "Metadata":
+                button.clicked.connect(self._show_metadata_view)
             else:
                 button.setEnabled(False)
                 button.setToolTip("Coming in a future Evidence X milestone.")
@@ -155,7 +160,10 @@ class MainWindow(QMainWindow):
     def _create_center_panel(self) -> QWidget:
         panel = QFrame()
         panel.setObjectName("workspacePanel")
-        panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        panel.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Expanding,
+        )
 
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -196,7 +204,9 @@ class MainWindow(QMainWindow):
         select_button.setCursor(Qt.CursorShape.PointingHandCursor)
         select_button.clicked.connect(self._select_evidence)
 
-        safety = QLabel("Evidence X analyzes files without modifying the original.")
+        safety = QLabel(
+            "Evidence X analyzes files without modifying the original."
+        )
         safety.setObjectName("workspaceSafety")
         safety.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
@@ -204,7 +214,10 @@ class MainWindow(QMainWindow):
         layout.addSpacing(8)
         layout.addWidget(description)
         layout.addSpacing(18)
-        layout.addWidget(select_button, alignment=Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(
+            select_button,
+            alignment=Qt.AlignmentFlag.AlignCenter,
+        )
         layout.addSpacing(10)
         layout.addWidget(safety)
 
@@ -232,7 +245,8 @@ class MainWindow(QMainWindow):
         self.findings_layout.setSpacing(9)
 
         self.findings_empty = QLabel(
-            "No findings yet.\n\nLoad evidence to begin forensic analysis."
+            "No findings yet.\n\n"
+            "Load evidence to begin forensic analysis."
         )
         self.findings_empty.setObjectName("findingsEmpty")
         self.findings_empty.setWordWrap(True)
@@ -300,7 +314,12 @@ class MainWindow(QMainWindow):
             self._show_error(str(error))
 
     def _reset_cached_views(self) -> None:
-        for view in (self.overview_view, self.hex_view, self.strings_view):
+        for view in (
+            self.overview_view,
+            self.hex_view,
+            self.strings_view,
+            self.metadata_view,
+        ):
             if view is not None:
                 self.view_stack.removeWidget(view)
                 view.deleteLater()
@@ -308,8 +327,12 @@ class MainWindow(QMainWindow):
         self.overview_view = None
         self.hex_view = None
         self.strings_view = None
+        self.metadata_view = None
 
-    def _build_overview_view(self, result: InvestigationResult) -> QWidget:
+    def _build_overview_view(
+        self,
+        result: InvestigationResult,
+    ) -> QWidget:
         scroll = QScrollArea()
         scroll.setObjectName("centerScroll")
         scroll.setWidgetResizable(True)
@@ -334,7 +357,8 @@ class MainWindow(QMainWindow):
         filename.setObjectName("evidenceTitle")
 
         subtitle = QLabel(
-            f"{self._format_file_size(evidence.size_bytes)}  •  Read-only examination"
+            f"{self._format_file_size(evidence.size_bytes)}"
+            "  •  Read-only examination"
         )
         subtitle.setObjectName("evidenceSubtitle")
 
@@ -366,13 +390,28 @@ class MainWindow(QMainWindow):
 
         identity_card = EvidenceCard("File Identity")
         identity_card.add_property("Filename", evidence.name)
-        identity_card.add_property("Extension", evidence.extension or "None")
-        identity_card.add_property("Size", self._format_file_size(evidence.size_bytes))
+        identity_card.add_property(
+            "Extension",
+            evidence.extension or "None",
+        )
+        identity_card.add_property(
+            "Size",
+            self._format_file_size(evidence.size_bytes),
+        )
 
         verification_card = EvidenceCard("Format Verification")
-        verification_card.add_property("Detected", identity.format_name)
-        verification_card.add_property("MIME", identity.mime_type)
-        verification_card.add_property("Signature", identity.signature_hex)
+        verification_card.add_property(
+            "Detected",
+            identity.format_name,
+        )
+        verification_card.add_property(
+            "MIME",
+            identity.mime_type,
+        )
+        verification_card.add_property(
+            "Signature",
+            identity.signature_hex,
+        )
 
         if result.extension_match is True:
             verification_card.add_property("Status", "VERIFIED")
@@ -391,9 +430,16 @@ class MainWindow(QMainWindow):
 
         layout.addSpacing(6)
         layout.addWidget(hash_heading)
-        layout.addWidget(HashRow("SHA-256", result.hashes.sha256))
-        layout.addWidget(HashRow("SHA-1", result.hashes.sha1))
-        layout.addWidget(HashRow("MD5", result.hashes.md5))
+
+        layout.addWidget(
+            HashRow("SHA-256", result.hashes.sha256)
+        )
+        layout.addWidget(
+            HashRow("SHA-1", result.hashes.sha1)
+        )
+        layout.addWidget(
+            HashRow("MD5", result.hashes.md5)
+        )
 
         select_another = QPushButton("SELECT DIFFERENT EVIDENCE")
         select_another.setObjectName("secondaryButton")
@@ -401,21 +447,30 @@ class MainWindow(QMainWindow):
         select_another.clicked.connect(self._select_evidence)
 
         layout.addSpacing(4)
-        layout.addWidget(select_another, alignment=Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(
+            select_another,
+            alignment=Qt.AlignmentFlag.AlignLeft,
+        )
         layout.addStretch()
 
         scroll.setWidget(content)
 
         return scroll
 
-    def _display_findings(self, result: InvestigationResult) -> None:
+    def _display_findings(
+        self,
+        result: InvestigationResult,
+    ) -> None:
         self._clear_layout(self.findings_layout)
 
         if result.identity.recognized:
             self.findings_layout.addWidget(
                 FindingCard(
                     "✓  FILE IDENTIFIED",
-                    f"{result.identity.format_name} detected from its binary signature.",
+                    (
+                        f"{result.identity.format_name} detected "
+                        "from its binary signature."
+                    ),
                     "success",
                 )
             )
@@ -432,19 +487,25 @@ class MainWindow(QMainWindow):
             self.findings_layout.addWidget(
                 FindingCard(
                     "✓  EXTENSION VERIFIED",
-                    "The claimed extension agrees with the detected format.",
+                    (
+                        "The claimed extension agrees with "
+                        "the detected format."
+                    ),
                     "success",
                 )
             )
         elif result.extension_match is False:
-            claimed_extension = result.evidence.extension or "no extension"
+            claimed_extension = (
+                result.evidence.extension or "no extension"
+            )
 
             self.findings_layout.addWidget(
                 FindingCard(
                     "⚠  EXTENSION MISMATCH",
                     (
-                        f"File claims {claimed_extension}, but its contents identify "
-                        f"as {result.identity.format_name}."
+                        f"File claims {claimed_extension}, but its "
+                        f"contents identify as "
+                        f"{result.identity.format_name}."
                     ),
                     "warning",
                 )
@@ -453,7 +514,10 @@ class MainWindow(QMainWindow):
         self.findings_layout.addWidget(
             FindingCard(
                 "✓  INTEGRITY CAPTURED",
-                "SHA-256, SHA-1 and MD5 fingerprints were calculated.",
+                (
+                    "SHA-256, SHA-1 and MD5 fingerprints "
+                    "were calculated."
+                ),
                 "success",
             )
         )
@@ -467,20 +531,27 @@ class MainWindow(QMainWindow):
             return
 
         if self.overview_view is None:
-            self.overview_view = self._build_overview_view(self.current_result)
+            self.overview_view = self._build_overview_view(
+                self.current_result
+            )
             self.view_stack.addWidget(self.overview_view)
 
         self.navigation_buttons["Overview"].setChecked(True)
         self.view_stack.setCurrentWidget(self.overview_view)
 
-    def _show_hex_view(self, offset: int | None = None) -> None:
+    def _show_hex_view(
+        self,
+        offset: int | None = None,
+    ) -> None:
         if self.current_result is None:
             self.navigation_buttons["Overview"].setChecked(True)
             self.view_stack.setCurrentWidget(self.empty_view)
             return
 
         if self.hex_view is None:
-            self.hex_view = HexView(self.current_result.evidence.path)
+            self.hex_view = HexView(
+                self.current_result.evidence.path
+            )
             self.view_stack.addWidget(self.hex_view)
 
         if offset is not None:
@@ -498,8 +569,12 @@ class MainWindow(QMainWindow):
         if self.strings_view is None:
             self.ready_status.setText("●  ANALYZING STRINGS")
 
-            self.strings_view = StringsView(self.current_result.evidence.path)
-            self.strings_view.offset_selected.connect(self._open_hex_at_offset)
+            self.strings_view = StringsView(
+                self.current_result.evidence.path
+            )
+            self.strings_view.offset_selected.connect(
+                self._open_hex_at_offset
+            )
 
             self.view_stack.addWidget(self.strings_view)
             self.ready_status.setText("●  ANALYSIS COMPLETE")
@@ -507,10 +582,37 @@ class MainWindow(QMainWindow):
         self.navigation_buttons["Strings"].setChecked(True)
         self.view_stack.setCurrentWidget(self.strings_view)
 
-    def _open_hex_at_offset(self, offset: int) -> None:
+    def _show_metadata_view(self) -> None:
+        if self.current_result is None:
+            self.navigation_buttons["Overview"].setChecked(True)
+            self.view_stack.setCurrentWidget(self.empty_view)
+            return
+
+        if self.metadata_view is None:
+            self.ready_status.setText("●  ANALYZING METADATA")
+
+            metadata = analyze_metadata(
+                self.current_result.evidence.path
+            )
+
+            self.metadata_view = MetadataView(metadata)
+            self.view_stack.addWidget(self.metadata_view)
+
+            self.ready_status.setText("●  ANALYSIS COMPLETE")
+
+        self.navigation_buttons["Metadata"].setChecked(True)
+        self.view_stack.setCurrentWidget(self.metadata_view)
+
+    def _open_hex_at_offset(
+        self,
+        offset: int,
+    ) -> None:
         self._show_hex_view(offset)
 
-    def _show_error(self, message: str) -> None:
+    def _show_error(
+        self,
+        message: str,
+    ) -> None:
         error_view = QWidget()
         error_view.setObjectName("centerContent")
 
@@ -530,9 +632,18 @@ class MainWindow(QMainWindow):
         retry.clicked.connect(self._select_evidence)
 
         layout.addStretch()
-        layout.addWidget(title, alignment=Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(description, alignment=Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(retry, alignment=Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(
+            title,
+            alignment=Qt.AlignmentFlag.AlignCenter,
+        )
+        layout.addWidget(
+            description,
+            alignment=Qt.AlignmentFlag.AlignCenter,
+        )
+        layout.addWidget(
+            retry,
+            alignment=Qt.AlignmentFlag.AlignCenter,
+        )
         layout.addStretch()
 
         self.view_stack.addWidget(error_view)
@@ -852,7 +963,8 @@ class MainWindow(QMainWindow):
             }
 
             QLabel#hexTitle,
-            QLabel#stringsTitle {
+            QLabel#stringsTitle,
+            QLabel#metadataTitle {
                 color: #f5f7f9;
                 font-size: 20px;
                 font-weight: 700;
@@ -862,7 +974,8 @@ class MainWindow(QMainWindow):
             QLabel#hexSubtitle,
             QLabel#hexRange,
             QLabel#stringsSubtitle,
-            QLabel#stringsCount {
+            QLabel#stringsCount,
+            QLabel#metadataSubtitle {
                 color: #69737e;
                 font-size: 10px;
             }
@@ -997,6 +1110,42 @@ class MainWindow(QMainWindow):
             QLabel#stringsEmpty {
                 color: #69737e;
                 font-size: 11px;
+            }
+
+            QScrollArea#metadataScroll,
+            QWidget#metadataContent {
+                background-color: transparent;
+                border: none;
+            }
+
+            QFrame#metadataSection {
+                background-color: #0e1115;
+                border: 1px solid #252b32;
+                border-radius: 8px;
+            }
+
+            QLabel#metadataSectionTitle {
+                color: #78838e;
+                font-size: 10px;
+                font-weight: 800;
+                letter-spacing: 1px;
+            }
+
+            QLabel#metadataName {
+                color: #69737e;
+                font-size: 11px;
+            }
+
+            QLabel#metadataValue {
+                color: #dce1e5;
+                font-family: Menlo, Monaco, monospace;
+                font-size: 10px;
+            }
+
+            QLabel#metadataEmpty {
+                color: #606a74;
+                font-size: 10px;
+                padding: 5px 0;
             }
             """
         )
