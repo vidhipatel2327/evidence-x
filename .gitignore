@@ -34,3 +34,6 @@ dist/
 # Evidence X generated output
 reports/
 exports/
+# Generated forensic reports
+*-evidence-x-report.pdf
+*-evidence-x-report.txt
