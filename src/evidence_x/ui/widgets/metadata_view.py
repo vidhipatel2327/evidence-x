@@ -1,4 +1,4 @@
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QFrame,
@@ -73,6 +73,10 @@ class MetadataView(QWidget):
         )
 
         content_layout.addWidget(
+            self._create_xmp_section()
+        )
+
+        content_layout.addWidget(
             self._create_location_section()
         )
 
@@ -81,16 +85,26 @@ class MetadataView(QWidget):
         scroll.setWidget(content)
         layout.addWidget(scroll)
 
-    def _create_section(self, title: str) -> tuple[QFrame, QVBoxLayout]:
+    def _create_section(
+        self,
+        title: str,
+    ) -> tuple[QFrame, QVBoxLayout]:
         section = QFrame()
         section.setObjectName("metadataSection")
 
         layout = QVBoxLayout(section)
-        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setContentsMargins(
+            16,
+            14,
+            16,
+            14,
+        )
         layout.setSpacing(8)
 
         heading = QLabel(title.upper())
-        heading.setObjectName("metadataSectionTitle")
+        heading.setObjectName(
+            "metadataSectionTitle"
+        )
 
         layout.addWidget(heading)
 
@@ -105,11 +119,15 @@ class MetadataView(QWidget):
         row = QHBoxLayout()
 
         name_label = QLabel(name)
-        name_label.setObjectName("metadataName")
+        name_label.setObjectName(
+            "metadataName"
+        )
         name_label.setMinimumWidth(150)
 
         value_label = QLabel(value)
-        value_label.setObjectName("metadataValue")
+        value_label.setObjectName(
+            "metadataValue"
+        )
         value_label.setWordWrap(True)
         value_label.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
@@ -120,7 +138,9 @@ class MetadataView(QWidget):
 
         layout.addLayout(row)
 
-    def _create_filesystem_section(self) -> QFrame:
+    def _create_filesystem_section(
+        self,
+    ) -> QFrame:
         section, layout = self._create_section(
             "Filesystem Metadata"
         )
@@ -130,27 +150,40 @@ class MetadataView(QWidget):
         self._add_row(
             layout,
             "Created",
-            metadata.created.strftime("%Y-%m-%d %H:%M:%S"),
+            metadata.created.strftime(
+                "%Y-%m-%d %H:%M:%S"
+            ),
         )
+
         self._add_row(
             layout,
             "Modified",
-            metadata.modified.strftime("%Y-%m-%d %H:%M:%S"),
+            metadata.modified.strftime(
+                "%Y-%m-%d %H:%M:%S"
+            ),
         )
+
         self._add_row(
             layout,
             "Accessed",
-            metadata.accessed.strftime("%Y-%m-%d %H:%M:%S"),
+            metadata.accessed.strftime(
+                "%Y-%m-%d %H:%M:%S"
+            ),
         )
+
         self._add_row(
             layout,
             "Size",
-            self._format_file_size(metadata.size_bytes),
+            self._format_file_size(
+                metadata.size_bytes
+            ),
         )
 
         return section
 
-    def _create_image_section(self) -> QFrame:
+    def _create_image_section(
+        self,
+    ) -> QFrame:
         section, layout = self._create_section(
             "Image Properties"
         )
@@ -162,21 +195,25 @@ class MetadataView(QWidget):
             "Format",
             image.format_name,
         )
+
         self._add_row(
             layout,
             "Dimensions",
             f"{image.width} × {image.height} pixels",
         )
+
         self._add_row(
             layout,
             "Width",
             f"{image.width} px",
         )
+
         self._add_row(
             layout,
             "Height",
             f"{image.height} px",
         )
+
         self._add_row(
             layout,
             "Color Mode",
@@ -185,7 +222,9 @@ class MetadataView(QWidget):
 
         return section
 
-    def _create_exif_section(self) -> QFrame:
+    def _create_exif_section(
+        self,
+    ) -> QFrame:
         section, layout = self._create_section(
             "Embedded EXIF"
         )
@@ -194,10 +233,13 @@ class MetadataView(QWidget):
             empty = QLabel(
                 "No standard EXIF fields were recovered from this file."
             )
-            empty.setObjectName("metadataEmpty")
+            empty.setObjectName(
+                "metadataEmpty"
+            )
             empty.setWordWrap(True)
 
             layout.addWidget(empty)
+
             return section
 
         for entry in self.metadata.exif:
@@ -209,7 +251,48 @@ class MetadataView(QWidget):
 
         return section
 
-    def _create_location_section(self) -> QFrame:
+    def _create_xmp_section(
+        self,
+    ) -> QFrame:
+        section, layout = self._create_section(
+            "XMP Metadata"
+        )
+
+        if not self.metadata.xmp:
+            empty = QLabel(
+                "No XMP metadata was recovered from this file."
+            )
+            empty.setObjectName(
+                "metadataEmpty"
+            )
+            empty.setWordWrap(True)
+
+            layout.addWidget(empty)
+
+            return section
+
+        count_label = QLabel(
+            f"{len(self.metadata.xmp)} XMP field"
+            f"{'' if len(self.metadata.xmp) == 1 else 's'} recovered."
+        )
+        count_label.setObjectName(
+            "metadataHint"
+        )
+
+        layout.addWidget(count_label)
+
+        for entry in self.metadata.xmp:
+            self._add_row(
+                layout,
+                entry.name,
+                entry.value,
+            )
+
+        return section
+
+    def _create_location_section(
+        self,
+    ) -> QFrame:
         section, layout = self._create_section(
             "Location Intelligence"
         )
@@ -224,32 +307,44 @@ class MetadataView(QWidget):
             empty = QLabel(
                 "No GPS coordinates were recovered from the evidence."
             )
-            empty.setObjectName("metadataEmpty")
+            empty.setObjectName(
+                "metadataEmpty"
+            )
             empty.setWordWrap(True)
 
             layout.addWidget(empty)
+
             return section
 
         latitude = f"{gps.latitude:.6f}"
         longitude = f"{gps.longitude:.6f}"
-        coordinates = f"{latitude}, {longitude}"
+
+        coordinates = (
+            f"{latitude}, {longitude}"
+        )
 
         self._add_row(
             layout,
             "Latitude",
             latitude,
         )
+
         self._add_row(
             layout,
             "Longitude",
             longitude,
         )
 
-        copy_button = QPushButton("COPY COORDINATES")
-        copy_button.setObjectName("secondaryButton")
+        copy_button = QPushButton(
+            "COPY COORDINATES"
+        )
+        copy_button.setObjectName(
+            "secondaryButton"
+        )
         copy_button.setCursor(
             Qt.CursorShape.PointingHandCursor
         )
+
         copy_button.clicked.connect(
             lambda: self._copy_coordinates(
                 coordinates,
@@ -272,15 +367,46 @@ class MetadataView(QWidget):
         QGuiApplication.clipboard().setText(
             coordinates
         )
+
         button.setText("COPIED ✓")
+        button.setEnabled(False)
+
+        QTimer.singleShot(
+            1600,
+            lambda: MetadataView._reset_copy_button(
+                button
+            ),
+        )
 
     @staticmethod
-    def _format_file_size(size_bytes: int) -> str:
+    def _reset_copy_button(
+        button: QPushButton,
+    ) -> None:
+        button.setText(
+            "COPY COORDINATES"
+        )
+        button.setEnabled(True)
+
+    @staticmethod
+    def _format_file_size(
+        size_bytes: int,
+    ) -> str:
         size = float(size_bytes)
 
-        for unit in ("B", "KB", "MB", "GB", "TB"):
-            if size < 1024 or unit == "TB":
-                return f"{size:.2f} {unit}"
+        for unit in (
+            "B",
+            "KB",
+            "MB",
+            "GB",
+            "TB",
+        ):
+            if (
+                size < 1024
+                or unit == "TB"
+            ):
+                return (
+                    f"{size:.2f} {unit}"
+                )
 
             size /= 1024
 

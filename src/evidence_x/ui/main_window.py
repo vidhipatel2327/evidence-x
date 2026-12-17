@@ -1,4 +1,6 @@
-from PySide6.QtCore import Qt
+from pathlib import Path
+
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFileDialog,
@@ -6,6 +8,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -15,9 +18,21 @@ from PySide6.QtWidgets import (
 )
 
 from evidence_x.analysis.entropy_analyzer import analyze_entropy
+from evidence_x.analysis.findings_analyzer import (
+    build_core_findings,
+    build_entropy_findings,
+    build_metadata_findings,
+)
+from evidence_x.analysis.investigation_summary import (
+    build_investigation_summary,
+)
 from evidence_x.analysis.metadata_analyzer import analyze_metadata
 from evidence_x.core.investigator import investigate_file
 from evidence_x.models.investigation import InvestigationResult
+from evidence_x.reporting.report_generator import (
+    export_pdf_report,
+    export_txt_report,
+)
 from evidence_x.ui.widgets.entropy_view import EntropyView
 from evidence_x.ui.widgets.evidence_card import EvidenceCard
 from evidence_x.ui.widgets.finding_card import FindingCard
@@ -36,8 +51,12 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("Evidence X")
         self.resize(1420, 850)
         self.setMinimumSize(1100, 680)
+        self.setAcceptDrops(True)
 
         self.current_result = None
+        self.metadata_result = None
+        self.entropy_result = None
+        self.active_findings = []
 
         self.overview_view = None
         self.hex_view = None
@@ -56,23 +75,54 @@ class MainWindow(QMainWindow):
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(0)
 
-        root_layout.addWidget(self._create_header())
+        root_layout.addWidget(
+            self._create_header()
+        )
 
         workspace = QHBoxLayout()
-        workspace.setContentsMargins(18, 18, 18, 18)
+        workspace.setContentsMargins(
+            18,
+            18,
+            18,
+            18,
+        )
         workspace.setSpacing(12)
 
-        workspace.addWidget(self._create_navigation(), 2)
-        workspace.addWidget(self._create_center_panel(), 7)
-        workspace.addWidget(self._create_findings_panel(), 3)
+        workspace.addWidget(
+            self._create_navigation(),
+            2,
+        )
+
+        workspace.addWidget(
+            self._create_center_panel(),
+            7,
+        )
+
+        workspace.addWidget(
+            self._create_findings_panel(),
+            3,
+        )
 
         workspace_container = QWidget()
-        workspace_container.setLayout(workspace)
+        workspace_container.setLayout(
+            workspace
+        )
 
-        root_layout.addWidget(workspace_container, 1)
-        root_layout.addWidget(self._create_status_bar())
+        root_layout.addWidget(
+            workspace_container,
+            1,
+        )
+
+        root_layout.addWidget(
+            self._create_status_bar()
+        )
 
         self.setCentralWidget(root)
+
+        self.setCentralWidget(root)
+
+        self.centralWidget().setAcceptDrops(True)
+        self.centralWidget().installEventFilter(self)
 
     def _create_header(self) -> QWidget:
         header = QFrame()
@@ -80,7 +130,12 @@ class MainWindow(QMainWindow):
         header.setFixedHeight(78)
 
         layout = QHBoxLayout(header)
-        layout.setContentsMargins(24, 12, 24, 12)
+        layout.setContentsMargins(
+            24,
+            12,
+            24,
+            12,
+        )
 
         brand = QVBoxLayout()
         brand.setSpacing(2)
@@ -88,8 +143,12 @@ class MainWindow(QMainWindow):
         title = QLabel("EVIDENCE X")
         title.setObjectName("appTitle")
 
-        subtitle = QLabel("FILE INTELLIGENCE LABORATORY")
-        subtitle.setObjectName("appSubtitle")
+        subtitle = QLabel(
+            "FILE INTELLIGENCE LABORATORY"
+        )
+        subtitle.setObjectName(
+            "appSubtitle"
+        )
 
         brand.addWidget(title)
         brand.addWidget(subtitle)
@@ -97,30 +156,68 @@ class MainWindow(QMainWindow):
         layout.addLayout(brand)
         layout.addStretch()
 
-        mode = QLabel("READ-ONLY FORENSICS")
-        mode.setObjectName("modeBadge")
+        self.export_button = QPushButton(
+            "EXPORT REPORT"
+        )
+        self.export_button.setObjectName(
+            "exportButton"
+        )
+        self.export_button.setCursor(
+            Qt.CursorShape.PointingHandCursor
+        )
+        self.export_button.setEnabled(False)
+        self.export_button.clicked.connect(
+            self._export_report
+        )
+
+        mode = QLabel(
+            "READ-ONLY FORENSICS"
+        )
+        mode.setObjectName(
+            "modeBadge"
+        )
+
+        layout.addWidget(
+            self.export_button
+        )
+        layout.addSpacing(10)
         layout.addWidget(mode)
 
         return header
 
     def _create_navigation(self) -> QWidget:
         panel = QFrame()
-        panel.setObjectName("sidePanel")
+        panel.setObjectName(
+            "sidePanel"
+        )
         panel.setMinimumWidth(190)
         panel.setMaximumWidth(235)
 
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(14, 18, 14, 18)
+        layout.setContentsMargins(
+            14,
+            18,
+            14,
+            18,
+        )
         layout.setSpacing(7)
 
-        heading = QLabel("INVESTIGATION")
-        heading.setObjectName("sectionHeading")
+        heading = QLabel(
+            "INVESTIGATION"
+        )
+        heading.setObjectName(
+            "sectionHeading"
+        )
 
         layout.addWidget(heading)
         layout.addSpacing(8)
 
-        self.navigation_group = QButtonGroup(self)
-        self.navigation_group.setExclusive(True)
+        self.navigation_group = QButtonGroup(
+            self
+        )
+        self.navigation_group.setExclusive(
+            True
+        )
 
         self.navigation_buttons = {}
 
@@ -132,28 +229,55 @@ class MainWindow(QMainWindow):
             "Entropy",
         ]
 
-        for index, section in enumerate(sections):
-            button = QPushButton(section)
-            button.setObjectName("navButton")
+        for index, section in enumerate(
+            sections
+        ):
+            button = QPushButton(
+                section
+            )
+            button.setObjectName(
+                "navButton"
+            )
             button.setCheckable(True)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setCursor(
+                Qt.CursorShape.PointingHandCursor
+            )
 
-            self.navigation_group.addButton(button)
-            self.navigation_buttons[section] = button
+            self.navigation_group.addButton(
+                button
+            )
+
+            self.navigation_buttons[
+                section
+            ] = button
 
             if index == 0:
                 button.setChecked(True)
 
             if section == "Overview":
-                button.clicked.connect(self._show_current_overview)
+                button.clicked.connect(
+                    self._show_current_overview
+                )
+
             elif section == "Hex":
-                button.clicked.connect(self._show_hex_view)
+                button.clicked.connect(
+                    self._show_hex_view
+                )
+
             elif section == "Strings":
-                button.clicked.connect(self._show_strings_view)
+                button.clicked.connect(
+                    self._show_strings_view
+                )
+
             elif section == "Metadata":
-                button.clicked.connect(self._show_metadata_view)
+                button.clicked.connect(
+                    self._show_metadata_view
+                )
+
             elif section == "Entropy":
-                button.clicked.connect(self._show_entropy_view)
+                button.clicked.connect(
+                    self._show_entropy_view
+                )
 
             layout.addWidget(button)
 
@@ -163,7 +287,9 @@ class MainWindow(QMainWindow):
             "READ ONLY\n"
             "Original evidence is never modified."
         )
-        safety.setObjectName("safetyNote")
+        safety.setObjectName(
+            "safetyNote"
+        )
         safety.setWordWrap(True)
 
         layout.addWidget(safety)
@@ -172,65 +298,119 @@ class MainWindow(QMainWindow):
 
     def _create_center_panel(self) -> QWidget:
         panel = QFrame()
-        panel.setObjectName("workspacePanel")
+        panel.setObjectName(
+            "workspacePanel"
+        )
+
         panel.setSizePolicy(
             QSizePolicy.Policy.Expanding,
             QSizePolicy.Policy.Expanding,
         )
 
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(
+            0,
+            0,
+            0,
+            0,
+        )
 
         self.view_stack = QStackedWidget()
-        self.view_stack.setObjectName("viewStack")
+        self.view_stack.setObjectName(
+            "viewStack"
+        )
 
-        self.empty_view = self._create_empty_view()
-        self.view_stack.addWidget(self.empty_view)
+        self.empty_view = (
+            self._create_empty_view()
+        )
 
-        layout.addWidget(self.view_stack)
+        self.view_stack.addWidget(
+            self.empty_view
+        )
+
+        layout.addWidget(
+            self.view_stack
+        )
 
         return panel
 
     def _create_empty_view(self) -> QWidget:
         widget = QWidget()
-        widget.setObjectName("centerContent")
+        widget.setObjectName(
+            "centerContent"
+        )
 
         layout = QVBoxLayout(widget)
-        layout.setContentsMargins(28, 26, 28, 26)
+        layout.setContentsMargins(
+            28,
+            26,
+            28,
+            26,
+        )
 
         layout.addStretch()
 
-        title = QLabel("NO EVIDENCE LOADED")
-        title.setObjectName("emptyState")
-        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_title = QLabel(
+            "NO EVIDENCE LOADED"
+        )
+        self.empty_title.setObjectName(
+            "emptyState"
+        )
+        self.empty_title.setAlignment(
+            Qt.AlignmentFlag.AlignCenter
+        )
 
-        description = QLabel(
+        self.empty_description = QLabel(
             "Drop a file into the investigation workspace\n"
             "or select evidence from your computer."
         )
-        description.setObjectName("emptyDescription")
-        description.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_description.setObjectName(
+            "emptyDescription"
+        )
+        self.empty_description.setAlignment(
+            Qt.AlignmentFlag.AlignCenter
+        )
 
-        select_button = QPushButton("SELECT EVIDENCE")
-        select_button.setObjectName("primaryButton")
+        select_button = QPushButton(
+            "SELECT EVIDENCE"
+        )
+        select_button.setObjectName(
+            "primaryButton"
+        )
         select_button.setFixedWidth(190)
-        select_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        select_button.clicked.connect(self._select_evidence)
+        select_button.setCursor(
+            Qt.CursorShape.PointingHandCursor
+        )
+        select_button.clicked.connect(
+            self._select_evidence
+        )
 
         safety = QLabel(
-            "Evidence X analyzes files without modifying the original."
+            "Evidence X analyzes files without "
+            "modifying the original."
         )
-        safety.setObjectName("workspaceSafety")
-        safety.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        safety.setObjectName(
+            "workspaceSafety"
+        )
+        safety.setAlignment(
+            Qt.AlignmentFlag.AlignCenter
+        )
 
-        layout.addWidget(title)
+        layout.addWidget(
+            self.empty_title
+        )
         layout.addSpacing(8)
-        layout.addWidget(description)
+
+        layout.addWidget(
+            self.empty_description
+        )
         layout.addSpacing(18)
+
         layout.addWidget(
             select_button,
             alignment=Qt.AlignmentFlag.AlignCenter,
         )
+
         layout.addSpacing(10)
         layout.addWidget(safety)
         layout.addStretch()
@@ -239,59 +419,155 @@ class MainWindow(QMainWindow):
 
     def _create_findings_panel(self) -> QWidget:
         panel = QFrame()
-        panel.setObjectName("sidePanel")
+        panel.setObjectName(
+            "sidePanel"
+        )
         panel.setMinimumWidth(250)
         panel.setMaximumWidth(330)
 
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(16, 18, 16, 18)
+        layout.setContentsMargins(
+            16,
+            18,
+            16,
+            18,
+        )
         layout.setSpacing(10)
 
-        heading = QLabel("FINDINGS")
-        heading.setObjectName("sectionHeading")
+        heading = QLabel(
+            "FINDINGS"
+        )
+        heading.setObjectName(
+            "sectionHeading"
+        )
 
         layout.addWidget(heading)
         layout.addSpacing(4)
 
-        self.findings_layout = QVBoxLayout()
+        self.summary_frame = QFrame()
+        self.summary_frame.setObjectName(
+            "summaryFrame"
+        )
+        self.summary_frame.setVisible(False)
+
+        self.summary_layout = QVBoxLayout(
+            self.summary_frame
+        )
+        self.summary_layout.setContentsMargins(
+            10,
+            10,
+            10,
+            10,
+        )
+        self.summary_layout.setSpacing(5)
+
+        layout.addWidget(
+            self.summary_frame
+        )
+
+        findings_scroll = QScrollArea()
+        findings_scroll.setObjectName(
+            "findingsScroll"
+        )
+        findings_scroll.setWidgetResizable(
+            True
+        )
+        findings_scroll.setFrameShape(
+            QFrame.Shape.NoFrame
+        )
+
+        findings_content = QWidget()
+        findings_content.setObjectName(
+            "findingsContent"
+        )
+
+        self.findings_layout = QVBoxLayout(
+            findings_content
+        )
+        self.findings_layout.setContentsMargins(
+            0,
+            0,
+            0,
+            0,
+        )
         self.findings_layout.setSpacing(9)
 
         self.findings_empty = QLabel(
             "No findings yet.\n\n"
             "Load evidence to begin forensic analysis."
         )
-        self.findings_empty.setObjectName("findingsEmpty")
-        self.findings_empty.setWordWrap(True)
+        self.findings_empty.setObjectName(
+            "findingsEmpty"
+        )
+        self.findings_empty.setWordWrap(
+            True
+        )
 
-        self.findings_layout.addWidget(self.findings_empty)
+        self.findings_layout.addWidget(
+            self.findings_empty
+        )
         self.findings_layout.addStretch()
 
-        layout.addLayout(self.findings_layout)
+        findings_scroll.setWidget(
+            findings_content
+        )
+
+        layout.addWidget(
+            findings_scroll,
+            1,
+        )
 
         return panel
 
     def _create_status_bar(self) -> QWidget:
         bar = QFrame()
-        bar.setObjectName("statusBar")
+        bar.setObjectName(
+            "statusBar"
+        )
         bar.setFixedHeight(42)
 
         layout = QHBoxLayout(bar)
-        layout.setContentsMargins(22, 0, 22, 0)
+        layout.setContentsMargins(
+            22,
+            0,
+            22,
+            0,
+        )
 
-        self.ready_status = QLabel("●  READY")
-        self.ready_status.setObjectName("readyStatus")
+        self.ready_status = QLabel(
+            "●  READY"
+        )
+        self.ready_status.setObjectName(
+            "readyStatus"
+        )
 
-        read_only = QLabel("READ ONLY")
-        read_only.setObjectName("statusText")
+        read_only = QLabel(
+            "READ ONLY"
+        )
+        read_only.setObjectName(
+            "statusText"
+        )
 
-        self.evidence_status = QLabel("NO ACTIVE EVIDENCE")
-        self.evidence_status.setObjectName("statusText")
+        self.evidence_status = QLabel(
+            "NO ACTIVE EVIDENCE"
+        )
+        self.evidence_status.setObjectName(
+            "statusText"
+        )
 
-        layout.addWidget(self.ready_status)
+        layout.addWidget(
+            self.ready_status
+        )
         layout.addSpacing(22)
-        layout.addWidget(read_only)
+
+        layout.addWidget(
+            read_only
+        )
         layout.addStretch()
-        layout.addWidget(self.evidence_status)
+
+        layout.addWidget(
+            self.evidence_status
+        )
 
         return bar
 
@@ -306,24 +582,223 @@ class MainWindow(QMainWindow):
         if not file_path:
             return
 
-        try:
-            self.ready_status.setText("●  ANALYZING")
+        self._load_evidence(
+            file_path
+        )
 
-            result = investigate_file(file_path)
+    def _load_evidence(
+        self,
+        file_path: str,
+    ) -> None:
+        try:
+            self.ready_status.setText(
+                "●  ANALYZING"
+            )
+
+            result = investigate_file(
+                file_path
+            )
+
             self.current_result = result
+            self.metadata_result = None
+            self.entropy_result = None
 
             self._reset_cached_views()
-            self._display_findings(result)
 
-            self.navigation_buttons["Overview"].setChecked(True)
+            self.active_findings = list(
+                build_core_findings(
+                    result
+                )
+            )
+
+            self._refresh_findings()
+            self._refresh_summary()
+
+            self.navigation_buttons[
+                "Overview"
+            ].setChecked(True)
+
             self._show_current_overview()
 
-            self.ready_status.setText("●  ANALYSIS COMPLETE")
-            self.evidence_status.setText(result.evidence.name.upper())
+            self.ready_status.setText(
+                "●  ANALYSIS COMPLETE"
+            )
 
-        except (OSError, ValueError) as error:
-            self.ready_status.setText("●  ERROR")
-            self._show_error(str(error))
+            self.evidence_status.setText(
+                result.evidence.name.upper()
+            )
+
+            self.export_button.setEnabled(
+                True
+            )
+
+        except (
+            OSError,
+            ValueError,
+        ) as error:
+            self.ready_status.setText(
+                "●  ERROR"
+            )
+
+            self._show_error(
+                str(error)
+            )
+    
+    def eventFilter(
+        self,
+        watched,
+        event,
+    ) -> bool:
+     if watched is self.centralWidget():
+        if event.type() == QEvent.Type.DragEnter:
+            if self._can_accept_drop(
+                event.mimeData()
+            ):
+                event.acceptProposedAction()
+
+                self.empty_title.setText(
+                    "DROP EVIDENCE TO ANALYZE"
+                )
+
+                self.empty_description.setText(
+                    "Release the file to begin "
+                    "read-only forensic examination."
+                )
+
+                return True
+
+        elif event.type() == QEvent.Type.DragLeave:
+            self._reset_drop_message()
+            event.accept()
+
+            return True
+
+        elif event.type() == QEvent.Type.Drop:
+            urls = event.mimeData().urls()
+
+            self._reset_drop_message()
+
+            if (
+                len(urls) == 1
+                and urls[0].isLocalFile()
+            ):
+                file_path = urls[
+                    0
+                ].toLocalFile()
+
+                if Path(
+                    file_path
+                ).is_file():
+                    event.acceptProposedAction()
+
+                    self._load_evidence(
+                        file_path
+                    )
+
+                    return True
+
+     return super().eventFilter(
+        watched,
+        event,
+    )
+
+    def _can_accept_drop(
+        self,
+        mime_data,
+    ) -> bool:
+        if not mime_data.hasUrls():
+          return False
+
+        urls = mime_data.urls()
+
+        if len(urls) != 1:
+          return False
+
+        if not urls[0].isLocalFile():
+          return False
+
+        return Path(
+             urls[0].toLocalFile()
+        ).is_file()
+
+    
+    def dragEnterEvent(
+        self,
+        event,
+    ) -> None:
+        mime_data = event.mimeData()
+
+        if not mime_data.hasUrls():
+            event.ignore()
+            return
+
+        urls = mime_data.urls()
+
+        if (
+            len(urls) == 1
+            and urls[0].isLocalFile()
+            and Path(
+                urls[0].toLocalFile()
+            ).is_file()
+        ):
+            event.acceptProposedAction()
+
+            self.empty_title.setText(
+                "DROP EVIDENCE TO ANALYZE"
+            )
+
+            self.empty_description.setText(
+                "Release the file to begin "
+                "read-only forensic examination."
+            )
+
+            return
+
+        event.ignore()
+
+    def dragLeaveEvent(
+        self,
+        event,
+    ) -> None:
+        self._reset_drop_message()
+        event.accept()
+
+    def dropEvent(
+        self,
+        event,
+    ) -> None:
+        urls = event.mimeData().urls()
+
+        self._reset_drop_message()
+
+        if (
+            len(urls) != 1
+            or not urls[0].isLocalFile()
+        ):
+            event.ignore()
+            return
+
+        file_path = urls[0].toLocalFile()
+
+        if not Path(file_path).is_file():
+            event.ignore()
+            return
+
+        event.acceptProposedAction()
+
+        self._load_evidence(
+            file_path
+        )
+
+    def _reset_drop_message(self) -> None:
+        self.empty_title.setText(
+            "NO EVIDENCE LOADED"
+        )
+
+        self.empty_description.setText(
+            "Drop a file into the investigation workspace\n"
+            "or select evidence from your computer."
+        )
 
     def _reset_cached_views(self) -> None:
         for view in (
@@ -334,7 +809,10 @@ class MainWindow(QMainWindow):
             self.entropy_view,
         ):
             if view is not None:
-                self.view_stack.removeWidget(view)
+                self.view_stack.removeWidget(
+                    view
+                )
+
                 view.deleteLater()
 
         self.overview_view = None
@@ -348,15 +826,28 @@ class MainWindow(QMainWindow):
         result: InvestigationResult,
     ) -> QWidget:
         scroll = QScrollArea()
-        scroll.setObjectName("centerScroll")
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setObjectName(
+            "centerScroll"
+        )
+        scroll.setWidgetResizable(
+            True
+        )
+        scroll.setFrameShape(
+            QFrame.Shape.NoFrame
+        )
 
         content = QWidget()
-        content.setObjectName("centerContent")
+        content.setObjectName(
+            "centerContent"
+        )
 
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(28, 26, 28, 26)
+        layout.setContentsMargins(
+            28,
+            26,
+            28,
+            26,
+        )
         layout.setSpacing(16)
 
         evidence = result.evidence
@@ -367,36 +858,70 @@ class MainWindow(QMainWindow):
         title_group = QVBoxLayout()
         title_group.setSpacing(3)
 
-        filename = QLabel(evidence.name)
-        filename.setObjectName("evidenceTitle")
+        filename = QLabel(
+            evidence.name
+        )
+        filename.setObjectName(
+            "evidenceTitle"
+        )
 
         subtitle = QLabel(
             f"{self._format_file_size(evidence.size_bytes)}"
             "  •  Read-only examination"
         )
-        subtitle.setObjectName("evidenceSubtitle")
+        subtitle.setObjectName(
+            "evidenceSubtitle"
+        )
 
-        title_group.addWidget(filename)
-        title_group.addWidget(subtitle)
+        title_group.addWidget(
+            filename
+        )
+        title_group.addWidget(
+            subtitle
+        )
 
         status_badge = QLabel()
-        status_badge.setObjectName("analysisBadge")
+        status_badge.setObjectName(
+            "analysisBadge"
+        )
 
         if result.extension_match is False:
-            status_badge.setText("⚠  MISMATCH DETECTED")
-            status_badge.setProperty("status", "warning")
+            status_badge.setText(
+                "⚠  MISMATCH DETECTED"
+            )
+
+            status_badge.setProperty(
+                "status",
+                "warning",
+            )
 
         elif result.extension_match is True:
-            status_badge.setText("✓  FORMAT VERIFIED")
-            status_badge.setProperty("status", "success")
+            status_badge.setText(
+                "✓  FORMAT VERIFIED"
+            )
+
+            status_badge.setProperty(
+                "status",
+                "success",
+            )
 
         else:
-            status_badge.setText("•  FORMAT UNKNOWN")
-            status_badge.setProperty("status", "neutral")
+            status_badge.setText(
+                "•  FORMAT UNKNOWN"
+            )
 
-        header.addLayout(title_group)
+            status_badge.setProperty(
+                "status",
+                "neutral",
+            )
+
+        header.addLayout(
+            title_group
+        )
         header.addStretch()
-        header.addWidget(status_badge)
+        header.addWidget(
+            status_badge
+        )
 
         layout.addLayout(header)
         layout.addSpacing(4)
@@ -404,48 +929,85 @@ class MainWindow(QMainWindow):
         cards = QHBoxLayout()
         cards.setSpacing(12)
 
-        identity_card = EvidenceCard("File Identity")
-        identity_card.add_property("Filename", evidence.name)
+        identity_card = EvidenceCard(
+            "File Identity"
+        )
+
+        identity_card.add_property(
+            "Filename",
+            evidence.name,
+        )
+
         identity_card.add_property(
             "Extension",
             evidence.extension or "None",
         )
+
         identity_card.add_property(
             "Size",
-            self._format_file_size(evidence.size_bytes),
+            self._format_file_size(
+                evidence.size_bytes
+            ),
         )
 
-        verification_card = EvidenceCard("Format Verification")
+        verification_card = EvidenceCard(
+            "Format Verification"
+        )
+
         verification_card.add_property(
             "Detected",
             identity.format_name,
         )
+
         verification_card.add_property(
             "MIME",
             identity.mime_type,
         )
+
         verification_card.add_property(
             "Signature",
             identity.signature_hex,
         )
 
         if result.extension_match is True:
-            verification_card.add_property("Status", "VERIFIED")
-        elif result.extension_match is False:
-            verification_card.add_property("Status", "MISMATCH")
-        else:
-            verification_card.add_property("Status", "UNVERIFIED")
+            verification_card.add_property(
+                "Status",
+                "VERIFIED",
+            )
 
-        cards.addWidget(identity_card)
-        cards.addWidget(verification_card)
+        elif result.extension_match is False:
+            verification_card.add_property(
+                "Status",
+                "MISMATCH",
+            )
+
+        else:
+            verification_card.add_property(
+                "Status",
+                "UNVERIFIED",
+            )
+
+        cards.addWidget(
+            identity_card
+        )
+
+        cards.addWidget(
+            verification_card
+        )
 
         layout.addLayout(cards)
 
-        hash_heading = QLabel("CRYPTOGRAPHIC FINGERPRINTS")
-        hash_heading.setObjectName("sectionHeading")
+        hash_heading = QLabel(
+            "CRYPTOGRAPHIC FINGERPRINTS"
+        )
+        hash_heading.setObjectName(
+            "sectionHeading"
+        )
 
         layout.addSpacing(6)
-        layout.addWidget(hash_heading)
+        layout.addWidget(
+            hash_heading
+        )
 
         layout.addWidget(
             HashRow(
@@ -468,135 +1030,287 @@ class MainWindow(QMainWindow):
             )
         )
 
-        select_another = QPushButton("SELECT DIFFERENT EVIDENCE")
-        select_another.setObjectName("secondaryButton")
-        select_another.setCursor(Qt.CursorShape.PointingHandCursor)
-        select_another.clicked.connect(self._select_evidence)
+        select_another = QPushButton(
+            "SELECT DIFFERENT EVIDENCE"
+        )
+        select_another.setObjectName(
+            "secondaryButton"
+        )
+        select_another.setCursor(
+            Qt.CursorShape.PointingHandCursor
+        )
+        select_another.clicked.connect(
+            self._select_evidence
+        )
 
         layout.addSpacing(4)
+
         layout.addWidget(
             select_another,
             alignment=Qt.AlignmentFlag.AlignLeft,
         )
+
         layout.addStretch()
 
-        scroll.setWidget(content)
+        scroll.setWidget(
+            content
+        )
 
         return scroll
 
-    def _display_findings(
+    def _add_findings(
         self,
-        result: InvestigationResult,
+        findings,
     ) -> None:
-        self._clear_layout(self.findings_layout)
+        existing = {
+            (
+                finding.title,
+                finding.description,
+                finding.severity,
+            )
+            for finding in self.active_findings
+        }
 
-        if result.identity.recognized:
+        changed = False
+
+        for finding in findings:
+            key = (
+                finding.title,
+                finding.description,
+                finding.severity,
+            )
+
+            if key in existing:
+                continue
+
+            self.active_findings.append(
+                finding
+            )
+
+            existing.add(key)
+            changed = True
+
+        if changed:
+            self._refresh_findings()
+
+    def _refresh_findings(self) -> None:
+        self._clear_layout(
+            self.findings_layout
+        )
+
+        if not self.active_findings:
+            empty = QLabel(
+                "No findings were recorded."
+            )
+            empty.setObjectName(
+                "findingsEmpty"
+            )
+            empty.setWordWrap(True)
+
             self.findings_layout.addWidget(
-                FindingCard(
-                    "✓  FILE IDENTIFIED",
-                    (
-                        f"{result.identity.format_name} "
-                        "detected from its binary signature."
-                    ),
-                    "success",
-                )
+                empty
             )
 
         else:
-            self.findings_layout.addWidget(
-                FindingCard(
-                    "•  UNKNOWN SIGNATURE",
-                    "No supported file signature was identified.",
-                    "info",
+            for finding in self.active_findings:
+                self.findings_layout.addWidget(
+                    FindingCard(
+                        finding.title,
+                        finding.description,
+                        finding.severity,
+                    )
                 )
-            )
-
-        if result.extension_match is True:
-            self.findings_layout.addWidget(
-                FindingCard(
-                    "✓  EXTENSION VERIFIED",
-                    (
-                        "The claimed extension agrees "
-                        "with the detected format."
-                    ),
-                    "success",
-                )
-            )
-
-        elif result.extension_match is False:
-            claimed_extension = (
-                result.evidence.extension or "no extension"
-            )
-
-            self.findings_layout.addWidget(
-                FindingCard(
-                    "⚠  EXTENSION MISMATCH",
-                    (
-                        f"File claims {claimed_extension}, "
-                        "but its contents identify as "
-                        f"{result.identity.format_name}."
-                    ),
-                    "warning",
-                )
-            )
-
-        self.findings_layout.addWidget(
-            FindingCard(
-                "✓  INTEGRITY CAPTURED",
-                (
-                    "SHA-256, SHA-1 and MD5 "
-                    "fingerprints were calculated."
-                ),
-                "success",
-            )
-        )
 
         self.findings_layout.addStretch()
 
+    def _refresh_summary(self) -> None:
+        self._clear_layout(
+            self.summary_layout
+        )
+
+        if self.current_result is None:
+            self.summary_frame.setVisible(
+                False
+            )
+            return
+
+        summary = build_investigation_summary(
+            self.current_result,
+            self.metadata_result,
+            self.entropy_result,
+        )
+
+        title = QLabel(
+            "INVESTIGATION SUMMARY"
+        )
+        title.setObjectName(
+            "summaryTitle"
+        )
+
+        self.summary_layout.addWidget(
+            title
+        )
+
+        rows = (
+            (
+                "Format integrity",
+                summary.format_integrity,
+            ),
+            (
+                "Metadata",
+                summary.embedded_metadata,
+            ),
+            (
+                "Location",
+                summary.location_data,
+            ),
+            (
+                "Entropy",
+                summary.entropy,
+            ),
+            (
+                "Extension anomaly",
+                summary.extension_anomaly,
+            ),
+        )
+
+        for name, value in rows:
+            row = QHBoxLayout()
+
+            name_label = QLabel(
+                name
+            )
+            name_label.setObjectName(
+                "summaryName"
+            )
+
+            value_label = QLabel(
+                value
+            )
+            value_label.setObjectName(
+                "summaryValue"
+            )
+
+            row.addWidget(
+                name_label
+            )
+            row.addStretch()
+            row.addWidget(
+                value_label
+            )
+
+            self.summary_layout.addLayout(
+                row
+            )
+
+        warning_label = QLabel(
+            f"{summary.warning_count} "
+            f"WARNING"
+            f"{'' if summary.warning_count == 1 else 'S'}"
+        )
+        warning_label.setObjectName(
+            "summaryWarning"
+        )
+
+        warning_label.setProperty(
+            "warning",
+            "true"
+            if summary.warning_count
+            else "false",
+        )
+
+        self.summary_layout.addWidget(
+            warning_label
+        )
+
+        self.summary_frame.setVisible(
+            True
+        )
+
     def _show_current_overview(self) -> None:
         if self.current_result is None:
-            self.navigation_buttons["Overview"].setChecked(True)
-            self.view_stack.setCurrentWidget(self.empty_view)
+            self.navigation_buttons[
+                "Overview"
+            ].setChecked(True)
+
+            self.view_stack.setCurrentWidget(
+                self.empty_view
+            )
+
             return
 
         if self.overview_view is None:
-            self.overview_view = self._build_overview_view(
-                self.current_result
+            self.overview_view = (
+                self._build_overview_view(
+                    self.current_result
+                )
             )
-            self.view_stack.addWidget(self.overview_view)
 
-        self.navigation_buttons["Overview"].setChecked(True)
-        self.view_stack.setCurrentWidget(self.overview_view)
+            self.view_stack.addWidget(
+                self.overview_view
+            )
+
+        self.navigation_buttons[
+            "Overview"
+        ].setChecked(True)
+
+        self.view_stack.setCurrentWidget(
+            self.overview_view
+        )
 
     def _show_hex_view(
         self,
         offset: int | None = None,
     ) -> None:
         if self.current_result is None:
-            self.navigation_buttons["Overview"].setChecked(True)
-            self.view_stack.setCurrentWidget(self.empty_view)
+            self.navigation_buttons[
+                "Overview"
+            ].setChecked(True)
+
+            self.view_stack.setCurrentWidget(
+                self.empty_view
+            )
+
             return
 
         if self.hex_view is None:
             self.hex_view = HexView(
                 self.current_result.evidence.path
             )
-            self.view_stack.addWidget(self.hex_view)
+
+            self.view_stack.addWidget(
+                self.hex_view
+            )
 
         if offset is not None:
-            self.hex_view.jump_to_offset(offset)
+            self.hex_view.jump_to_offset(
+                offset
+            )
 
-        self.navigation_buttons["Hex"].setChecked(True)
-        self.view_stack.setCurrentWidget(self.hex_view)
+        self.navigation_buttons[
+            "Hex"
+        ].setChecked(True)
+
+        self.view_stack.setCurrentWidget(
+            self.hex_view
+        )
 
     def _show_strings_view(self) -> None:
         if self.current_result is None:
-            self.navigation_buttons["Overview"].setChecked(True)
-            self.view_stack.setCurrentWidget(self.empty_view)
+            self.navigation_buttons[
+                "Overview"
+            ].setChecked(True)
+
+            self.view_stack.setCurrentWidget(
+                self.empty_view
+            )
+
             return
 
         if self.strings_view is None:
-            self.ready_status.setText("●  ANALYZING STRINGS")
+            self.ready_status.setText(
+                "●  ANALYZING STRINGS"
+            )
 
             self.strings_view = StringsView(
                 self.current_result.evidence.path
@@ -606,108 +1320,362 @@ class MainWindow(QMainWindow):
                 self._open_hex_at_offset
             )
 
-            self.view_stack.addWidget(self.strings_view)
+            self.view_stack.addWidget(
+                self.strings_view
+            )
 
-            self.ready_status.setText("●  ANALYSIS COMPLETE")
+            self.ready_status.setText(
+                "●  ANALYSIS COMPLETE"
+            )
 
-        self.navigation_buttons["Strings"].setChecked(True)
-        self.view_stack.setCurrentWidget(self.strings_view)
+        self.navigation_buttons[
+            "Strings"
+        ].setChecked(True)
+
+        self.view_stack.setCurrentWidget(
+            self.strings_view
+        )
 
     def _show_metadata_view(self) -> None:
         if self.current_result is None:
-            self.navigation_buttons["Overview"].setChecked(True)
-            self.view_stack.setCurrentWidget(self.empty_view)
+            self.navigation_buttons[
+                "Overview"
+            ].setChecked(True)
+
+            self.view_stack.setCurrentWidget(
+                self.empty_view
+            )
+
             return
 
         if self.metadata_view is None:
-            self.ready_status.setText("●  ANALYZING METADATA")
-
-            metadata = analyze_metadata(
-                self.current_result.evidence.path
+            self.ready_status.setText(
+                "●  ANALYZING METADATA"
             )
 
-            self.metadata_view = MetadataView(metadata)
-            self.view_stack.addWidget(self.metadata_view)
+            if self.metadata_result is None:
+                self.metadata_result = analyze_metadata(
+                    self.current_result.evidence.path
+                )
 
-            self.ready_status.setText("●  ANALYSIS COMPLETE")
+                self._add_findings(
+                    build_metadata_findings(
+                        self.metadata_result
+                    )
+                )
 
-        self.navigation_buttons["Metadata"].setChecked(True)
-        self.view_stack.setCurrentWidget(self.metadata_view)
+                self._refresh_summary()
+
+            self.metadata_view = MetadataView(
+                self.metadata_result
+            )
+
+            self.view_stack.addWidget(
+                self.metadata_view
+            )
+
+            self.ready_status.setText(
+                "●  ANALYSIS COMPLETE"
+            )
+
+        self.navigation_buttons[
+            "Metadata"
+        ].setChecked(True)
+
+        self.view_stack.setCurrentWidget(
+            self.metadata_view
+        )
 
     def _show_entropy_view(self) -> None:
         if self.current_result is None:
-            self.navigation_buttons["Overview"].setChecked(True)
-            self.view_stack.setCurrentWidget(self.empty_view)
+            self.navigation_buttons[
+                "Overview"
+            ].setChecked(True)
+
+            self.view_stack.setCurrentWidget(
+                self.empty_view
+            )
+
             return
 
         if self.entropy_view is None:
-            self.ready_status.setText("●  ANALYZING ENTROPY")
-
-            result = analyze_entropy(
-                self.current_result.evidence.path
+            self.ready_status.setText(
+                "●  ANALYZING ENTROPY"
             )
 
-            self.entropy_view = EntropyView(result)
+            if self.entropy_result is None:
+                self.entropy_result = analyze_entropy(
+                    self.current_result.evidence.path
+                )
+
+                self._add_findings(
+                    build_entropy_findings(
+                        self.entropy_result
+                    )
+                )
+
+                self._refresh_summary()
+
+            self.entropy_view = EntropyView(
+                self.entropy_result
+            )
 
             self.entropy_view.offset_selected.connect(
                 self._open_hex_at_offset
             )
 
-            self.view_stack.addWidget(self.entropy_view)
+            self.view_stack.addWidget(
+                self.entropy_view
+            )
 
-            self.ready_status.setText("●  ANALYSIS COMPLETE")
+            self.ready_status.setText(
+                "●  ANALYSIS COMPLETE"
+            )
 
-        self.navigation_buttons["Entropy"].setChecked(True)
-        self.view_stack.setCurrentWidget(self.entropy_view)
+        self.navigation_buttons[
+            "Entropy"
+        ].setChecked(True)
+
+        self.view_stack.setCurrentWidget(
+            self.entropy_view
+        )
 
     def _open_hex_at_offset(
         self,
         offset: int,
     ) -> None:
-        self._show_hex_view(offset)
+        self._show_hex_view(
+            offset
+        )
+
+    def _ensure_report_analysis(self) -> None:
+        if self.current_result is None:
+            return
+
+        if self.metadata_result is None:
+            self.ready_status.setText(
+                "●  ANALYZING METADATA"
+            )
+
+            self.metadata_result = analyze_metadata(
+                self.current_result.evidence.path
+            )
+
+            self._add_findings(
+                build_metadata_findings(
+                    self.metadata_result
+                )
+            )
+
+        if self.entropy_result is None:
+            self.ready_status.setText(
+                "●  ANALYZING ENTROPY"
+            )
+
+            self.entropy_result = analyze_entropy(
+                self.current_result.evidence.path
+            )
+
+            self._add_findings(
+                build_entropy_findings(
+                    self.entropy_result
+                )
+            )
+
+        self._refresh_summary()
+
+        self.ready_status.setText(
+            "●  ANALYSIS COMPLETE"
+        )
+
+    def _export_report(self) -> None:
+        if self.current_result is None:
+            return
+
+        self._ensure_report_analysis()
+
+        default_name = (
+            Path(
+                self.current_result.evidence.name
+            ).stem
+            + "-evidence-x-report.pdf"
+        )
+
+        output_path, selected_filter = (
+            QFileDialog.getSaveFileName(
+                self,
+                "Export Forensic Report",
+                default_name,
+                (
+                    "PDF Report (*.pdf);;"
+                    "Text Report (*.txt)"
+                ),
+            )
+        )
+
+        if not output_path:
+            return
+
+        try:
+            output = Path(
+                output_path
+            )
+
+            summary = build_investigation_summary(
+                self.current_result,
+                self.metadata_result,
+                self.entropy_result,
+            )
+
+            findings = tuple(
+                self.active_findings
+            )
+
+            if (
+                "Text Report" in selected_filter
+                or output.suffix.lower() == ".txt"
+            ):
+                if output.suffix.lower() != ".txt":
+                    output = output.with_suffix(
+                        ".txt"
+                    )
+
+                export_txt_report(
+                    output,
+                    self.current_result,
+                    self.metadata_result,
+                    self.entropy_result,
+                    findings,
+                    summary,
+                )
+
+            else:
+                if output.suffix.lower() != ".pdf":
+                    output = output.with_suffix(
+                        ".pdf"
+                    )
+
+                export_pdf_report(
+                    output,
+                    self.current_result,
+                    self.metadata_result,
+                    self.entropy_result,
+                    findings,
+                    summary,
+                )
+
+            self.ready_status.setText(
+                "●  EXPORT COMPLETE"
+            )
+
+            QMessageBox.information(
+                self,
+                "Report Exported",
+                (
+                    "Evidence X successfully exported "
+                    "the forensic report.\n\n"
+                    f"{output}"
+                ),
+            )
+
+        except (
+            OSError,
+            ValueError,
+        ) as error:
+            self.ready_status.setText(
+                "●  EXPORT ERROR"
+            )
+
+            QMessageBox.critical(
+                self,
+                "Export Failed",
+                (
+                    "Evidence X could not export "
+                    "the report.\n\n"
+                    f"{error}"
+                ),
+            )
 
     def _show_error(
         self,
         message: str,
     ) -> None:
         error_view = QWidget()
-        error_view.setObjectName("centerContent")
+        error_view.setObjectName(
+            "centerContent"
+        )
 
-        layout = QVBoxLayout(error_view)
-        layout.setContentsMargins(28, 26, 28, 26)
+        layout = QVBoxLayout(
+            error_view
+        )
+        layout.setContentsMargins(
+            28,
+            26,
+            28,
+            26,
+        )
 
-        title = QLabel("ANALYSIS FAILED")
-        title.setObjectName("errorTitle")
+        title = QLabel(
+            "ANALYSIS FAILED"
+        )
+        title.setObjectName(
+            "errorTitle"
+        )
 
-        description = QLabel(message)
-        description.setObjectName("errorDescription")
-        description.setWordWrap(True)
+        description = QLabel(
+            message
+        )
+        description.setObjectName(
+            "errorDescription"
+        )
+        description.setWordWrap(
+            True
+        )
 
-        retry = QPushButton("SELECT DIFFERENT EVIDENCE")
-        retry.setObjectName("primaryButton")
-        retry.setCursor(Qt.CursorShape.PointingHandCursor)
-        retry.clicked.connect(self._select_evidence)
+        retry = QPushButton(
+            "SELECT DIFFERENT EVIDENCE"
+        )
+        retry.setObjectName(
+            "primaryButton"
+        )
+        retry.setCursor(
+            Qt.CursorShape.PointingHandCursor
+        )
+        retry.clicked.connect(
+            self._select_evidence
+        )
 
         layout.addStretch()
+
         layout.addWidget(
             title,
             alignment=Qt.AlignmentFlag.AlignCenter,
         )
+
         layout.addWidget(
             description,
             alignment=Qt.AlignmentFlag.AlignCenter,
         )
+
         layout.addWidget(
             retry,
             alignment=Qt.AlignmentFlag.AlignCenter,
         )
+
         layout.addStretch()
 
-        self.view_stack.addWidget(error_view)
-        self.view_stack.setCurrentWidget(error_view)
+        self.view_stack.addWidget(
+            error_view
+        )
+
+        self.view_stack.setCurrentWidget(
+            error_view
+        )
 
     @staticmethod
-    def _clear_layout(layout) -> None:
+    def _clear_layout(
+        layout,
+    ) -> None:
         while layout.count():
             item = layout.takeAt(0)
 
@@ -723,7 +1691,9 @@ class MainWindow(QMainWindow):
     def _format_file_size(
         size_bytes: int,
     ) -> str:
-        size = float(size_bytes)
+        size = float(
+            size_bytes
+        )
 
         for unit in (
             "B",
@@ -732,8 +1702,13 @@ class MainWindow(QMainWindow):
             "GB",
             "TB",
         ):
-            if size < 1024 or unit == "TB":
-                return f"{size:.2f} {unit}"
+            if (
+                size < 1024
+                or unit == "TB"
+            ):
+                return (
+                    f"{size:.2f} {unit}"
+                )
 
             size /= 1024
 
@@ -782,6 +1757,28 @@ class MainWindow(QMainWindow):
                 padding: 7px 11px;
                 font-size: 10px;
                 font-weight: 700;
+            }
+
+            QPushButton#exportButton {
+                color: #76d7c4;
+                background-color: #12191d;
+                border: 1px solid #285048;
+                border-radius: 6px;
+                padding: 8px 12px;
+                font-size: 10px;
+                font-weight: 800;
+            }
+
+            QPushButton#exportButton:hover {
+                color: #08100e;
+                background-color: #76d7c4;
+                border-color: #76d7c4;
+            }
+
+            QPushButton#exportButton:disabled {
+                color: #46514f;
+                background-color: #101416;
+                border-color: #202928;
             }
 
             QFrame#sidePanel,
@@ -971,6 +1968,47 @@ class MainWindow(QMainWindow):
                 background-color: #10231f;
                 color: #76d7c4;
                 border: 1px solid #21483f;
+            }
+
+            QScrollArea#findingsScroll,
+            QWidget#findingsContent {
+                background-color: transparent;
+                border: none;
+            }
+
+            QFrame#summaryFrame {
+                background-color: #0d1216;
+                border: 1px solid #263039;
+                border-radius: 7px;
+            }
+
+            QLabel#summaryTitle {
+                color: #76d7c4;
+                font-size: 9px;
+                font-weight: 800;
+                letter-spacing: 1px;
+            }
+
+            QLabel#summaryName {
+                color: #68737e;
+                font-size: 9px;
+            }
+
+            QLabel#summaryValue {
+                color: #dce1e5;
+                font-size: 9px;
+                font-weight: 700;
+            }
+
+            QLabel#summaryWarning {
+                color: #76d7c4;
+                font-size: 9px;
+                font-weight: 800;
+                padding-top: 4px;
+            }
+
+            QLabel#summaryWarning[warning="true"] {
+                color: #f2c66d;
             }
 
             QFrame#findingCard {
@@ -1214,6 +2252,13 @@ class MainWindow(QMainWindow):
                 color: #606a74;
                 font-size: 10px;
                 padding: 5px 0;
+            }
+
+            QLabel#metadataHint {
+                color: #76d7c4;
+                font-size: 9px;
+                font-weight: 700;
+                padding: 3px 0;
             }
 
             QFrame#entropySummaryCard,
